@@ -1,0 +1,25 @@
+# Archivos locales y temporales (no forman parte de la entrega Git)
+/respaldo_local/
+/build/
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+*.nav
+*.snm
+*.asv
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.pem
+*.key

@@ -1,0 +1,26 @@
+\subsubsection*{10(c) Codificador y decodificador IMA ADPCM}
+Se implementó IMA ADPCM monofónico mediante aritmética entera en C, sin bibliotecas de compresión. La cabecera de cada bloque contiene la primera muestra PCM (16 bits, orden \textit{little-endian}), el índice inicial del paso (0--88) y un byte reservado igual a cero. Los 252 bytes restantes contienen dos códigos de cuatro bits por byte, primero el nibble menos significativo. El número de muestras y la razón de compresión para bloques completos son
+\begin{equation}
+ N_b=1+2(256-4)=505,\qquad RC=\frac{2N_b}{256}=3.9453125:1.
+\end{equation}
+El predictor usa la muestra reconstruida anterior; el signo se codifica en $c_3$ y la magnitud en $c_2,c_1,c_0$. El codificador compara el residuo con $\Delta$, $\Delta/2$ y $\Delta/4$ sucesivamente. En ambos sentidos se reconstruye la magnitud con sumas y desplazamientos enteros:
+\begin{equation}
+ m=(\Delta\gg3)+c_2\Delta+c_1(\Delta\gg1)+c_0(\Delta\gg2).
+\end{equation}
+Se actualiza $\hat x=\operatorname{sat}_{16}(\hat x+(-1)^{c_3}m)$ y el índice se acota a $[0,88]$ después de sumar el ajuste $[-1,-1,-1,-1,2,4,6,8]$ correspondiente a la magnitud del código. Se conserva el índice entre bloques y se reinicia el predictor con la primera muestra de cada bloque, lo que permite decodificarlo de manera independiente. Los archivos C se incluyen en el apéndice de firmware y la referencia Python usa las mismas reglas de redondeo, con una implementación separada.
+
+La referencia genera un contenedor RIFF/WAV con etiqueta \texttt{0x0011}, extensión de formato de 505 muestras por bloque y segmento \texttt{fact} con la longitud original. El último bloque se rellena repitiendo la última muestra y el decodificador propio descarta el relleno. Para el audio real de P10(a), a 44.1 kHz, se procesaron 5240 bloques (200 muestras de relleno). El código C compilado en PC y la referencia Python coincidieron byte a byte en todos los bloques y muestra a muestra en las 2\,646\,000 muestras válidas reconstruidas. FFmpeg reconoció y decodificó el archivo comprimido sin errores; se utilizó únicamente como verificación de lectura.
+\begin{table}[H]\centering\small
+\caption{Validación de IMA ADPCM en computadora con la grabación P10A00.WAV.}
+\begin{tabular}{lr}\toprule
+Magnitud & Valor \\ \midrule
+Datos PCM originales & 5\,292\,000 B \\
+Datos ADPCM & 1\,341\,440 B \\
+WAV ADPCM (incluida cabecera) & 1\,341\,500 B \\
+SNR global de reconstrucción propia & 25.43 dB \\
+Bloques C/Python idénticos & 5240 \\ \bottomrule
+\end{tabular}\end{table}
+\begin{figure}[H]\centering
+\includegraphics[width=.76\linewidth]{Lab_3_4/informe/figuras/P10c_reconstruccion.pdf}
+\caption{Comparación PCM--IMA ADPCM y error de reconstrucción para un fragmento de la grabación real; simulación del códec en PC.}\end{figure}
+La coincidencia C/Python valida la consistencia de la implementación, no implica reconstrucción sin pérdidas. Los ciclos por muestra se midieron en el inciso 10(d); la escucha comparativa y el MP3 propio no se han verificado.

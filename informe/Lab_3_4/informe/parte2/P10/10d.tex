@@ -1,0 +1,16 @@
+\subsubsection*{10(d) Evaluación de tamaño, distorsión y costo}
+Se empleó la misma grabación P10A00 de 60 s a 44.1 kHz como referencia PCM para ambos códecs. La tasa efectiva se calculó incluyendo cabeceras ($R=8B/T$), y la razón de compresión como $B_{PCM}/B$. La SNR global se obtuvo mediante $10\log_{10}(\sum x^2/\sum(x-\hat x)^2)$. Para la SNR segmentada se usaron ventanas no solapadas de 20 ms (882 muestras), excluyendo las de RMS inferior a $-60$ dB respecto de la amplitud digital máxima, y limitando cada SNR a $[-10,35]$ dB antes de promediar (1116 de 3000 ventanas activas). Esta convención se mantiene para ambos códecs.
+\begin{table}[H]\centering\small
+\caption{Comparación objetiva sobre la grabación real, procesada en PC.}
+\begin{tabular}{lrrrrr}\toprule
+Formato & Bytes & kbit/s & RC & SNR (dB) & SNR seg. (dB) \\ \midrule
+PCM & 5\,292\,544 & 705.67 & 1.00 & $\infty$ & $\infty$ \\
+IMA ADPCM & 1\,341\,500 & 178.87 & 3.95 & 25.43 & 32.59 \\
+MP3 ref. LAME & 1\,441\,375 & 192.18 & 3.67 & 24.86 & 29.02 \\ \bottomrule
+\end{tabular}\end{table}
+El MP3 de referencia se obtuvo mediante LAME (FFmpeg, CBR 192 kbit/s, mono), fuera del flujo del codificador propio; el decodificador entregó exactamente la longitud original mediante compensación de retardo y relleno del contenedor MP3. Las tasas difieren alrededor del 7.4\%. El MP3 de la Parte I para esta misma señal no está disponible y debe incorporarse para completar la comparación requerida. IMA ADPCM minimiza errores locales de forma de onda; MP3 distribuye el ruido de cuantificación según criterios perceptuales, por lo que una SNR superior no implica una preferencia auditiva. La escucha comparativa aún no se ha realizado.
+\begin{figure}[H]\centering
+\includegraphics[width=.66\linewidth]{Lab_3_4/informe/figuras/P10d_SNR.pdf}
+\caption{SNR global y segmentada medidas en PC para IMA ADPCM y el MP3 de referencia.}\end{figure}
+El ensayo de CPU usa 32 bloques PCM completos de 505 muestras distribuidos uniformemente sobre la grabación original, repetidos 100 veces. Se mide cada llamada al codificador y al decodificador con el contador de ciclos del núcleo 1, sin incluir E/S, copia de datos ni impresión serie. Se valida el bloque comprimido frente a un hash de referencia y se conserva la primera muestra al decodificar. El costo medio se obtiene como $C=\sum c_k/(3200\cdot505)$; la carga estimada de un núcleo es $100 C f_s/f_{CPU}$. Las interrupciones pueden afectar las mediciones. Como línea base se mide también el empaquetado y desempaquetado PCM de 16 bits en orden little-endian, sin E/S. Estos costos no representan la latencia total del sistema.
+\IfFileExists{Lab_3_4/informe/parte2/P10/10d_resultados.tex}{\input{Lab_3_4/informe/parte2/P10/10d_resultados}}{\porcompletar{Incorporar ciclos medidos de codificación y decodificación en ESP32, comparación auditiva y MP3 propio de Parte I.}}

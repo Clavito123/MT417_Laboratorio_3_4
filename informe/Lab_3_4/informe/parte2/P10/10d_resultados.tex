@@ -1,0 +1,12 @@
+\begin{table}[H]\centering\small
+\caption{Costo computacional medido en ESP32 a 240 MHz (una ejecución, núcleo 1).}
+\begin{tabular}{lrrrr}\toprule
+Operación & Media & Mínimo & Máximo & CPU (\%) \\ \midrule
+ADPCM cod. & 112.5629 & 111.2614 & 116.3446 & 2.0683 \\
+ADPCM dec. & 81.2892 & 80.4634 & 83.3683 & 1.4937 \\
+PCM empaq. & 13.2283 & 13.0356 & 14.9010 & 0.2431 \\
+PCM desempaq. & 16.1156 & 16.0416 & 17.9030 & 0.2961 \\ \bottomrule
+\end{tabular}\\[-1pt]
+{\footnotesize Media, mínimo y máximo en ciclos por muestra.}
+\end{table}
+Se verificaron 3200 llamadas sin fallos (\texttt{checksum=104}), sobre 1\,616\,000 muestras por operación. El codificador ADPCM costó 8.51 veces el empaquetado PCM y el decodificador 5.04 veces el desempaquetado. La carga combinada estimada fue 3.5620\% de un núcleo a 44.1 kHz, sin E/S ni ecualización. El programa compilado ocupó 304\,304 bytes de almacenamiento de programa y reportó 25\,404 bytes de variables globales (no es una medición de memoria total en ejecución). Los datos fueron transcritos de la captura del monitor serie; los extremos corresponden a llamadas de una misma ejecución y no a ensayos independientes. Quedan pendientes la escucha comparativa y el MP3 propio de la Parte I.

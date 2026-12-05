@@ -1,0 +1,1 @@
+El usuario confirmó que siguió el protocolo: 0–10 s silencio, 10–30 s voz, 30–50 s música, 50–60 s silencio.

@@ -1,0 +1,15 @@
+\subsubsection*{10(b) Ganancia de predicción y adaptación del paso}
+Para una señal de media nula y estacionaria en sentido amplio, el error del predictor de primer orden es $d[n]=x[n]-ax[n-1]$. Al desarrollar su varianza se obtiene
+\begin{equation}
+\sigma_d^2=\sigma_x^2(1+a^2-2a\rho_1),\qquad G_p=(1+a^2-2a\rho_1)^{-1}.
+\end{equation}
+Al imponer $\partial\sigma_d^2/\partial a=2\sigma_x^2(a-\rho_1)=0$, con segunda derivada positiva, resulta $a^*=\rho_1$ y $G_{p,\mathrm{opt}}=(1-\rho_1^2)^{-1}$. Para $a=1$, $G_{p,\mathrm{IMA}}=[2(1-\rho_1)]^{-1}$; por tanto, existe ganancia positiva en dB si $\rho_1>0.5$. Estas expresiones modelan el predictor ideal antes de cuantificar; el IMA real predice con la muestra reconstruida anterior.
+Se utilizó la grabación experimental P10A00.WAV a 44.1 kHz. El operador confirmó voz entre 10 y 30 s y música entre 30 y 50 s. Se restó la media de cada intervalo y se estimó $\rho_1=\sum_{n=1}^{N-1}z[n]z[n-1]/\sum_{n=0}^{N-1}z^2[n]$. Cada intervalo contiene 882\,000 muestras.
+\begin{table}[H]\centering\small
+\caption{Ganancia teórica de predicción evaluada con autocorrelación medida.}
+\begin{tabular}{lrrr}\toprule
+Señal & $\rho_1$ & $G_{p,\mathrm{opt}}$ (dB) & $G_{p,\mathrm{IMA}}$ (dB) \\ \midrule
+Voz & 0.979855 & 13.992 & 13.948 \\
+Música & 0.919232 & 8.096 & 7.917 \\
+\bottomrule\end{tabular}\end{table}
+Ambas señales satisfacen la condición de ganancia; el predictor fijo queda a menos de 0.18 dB del óptimo en estos segmentos. La adaptación del paso IMA aumenta el índice ante errores grandes y lo reduce ante errores pequeños, ajustando el rango de cuantificación a la envolvente local. A diferencia de Lloyd--Max, que optimiza iterativamente umbrales y niveles de reconstrucción para minimizar el error cuadrático medio de una distribución, IMA usa una tabla de pasos y reglas fijas de actualización: no garantiza optimalidad Lloyd--Max, pero reduce el costo de cálculo. Las ganancias anteriores no equivalen a la SNR del códec completo. Los cálculos se realizaron en Python sobre el WAV; se adjunta un script MATLAB equivalente para reproducirlos.

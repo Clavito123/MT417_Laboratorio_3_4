@@ -1,0 +1,42 @@
+\subsection{Problema 13(a): análisis multirresolución y reconstrucción perfecta}
+La DWT permite representar una señal con distinta resolución temporal y frecuencial según la escala. En la convención de Mallat \cite{mallat}, los espacios de aproximación satisfacen $V_j\subset V_{j+1}$ y $V_{j+1}=V_j\oplus W_j$, donde $W_j$ contiene los detalles ortogonales. Las funciones de escala y wavelet se obtienen de las ecuaciones de refinamiento
+\begin{equation}
+\phi(t)=\sqrt{2}\sum_n g_0[n]\phi(2t-n),\quad
+\psi(t)=\sqrt{2}\sum_n g_1[n]\phi(2t-n),
+\end{equation}
+siendo $g_i$ los filtros de síntesis. En la implementación discreta se numera la profundidad desde $a_0[n]=x[n]$ (a mayor profundidad, aproximación más gruesa). Con filtros de análisis $h_0,h_1$ y diezmado por dos,
+\begin{equation}
+ a_j[k]=\sum_n h_0[n]a_{j-1}[2k-n],\quad
+ d_j[k]=\sum_n h_1[n]a_{j-1}[2k-n].
+\end{equation}
+Se vuelve a dividir únicamente la aproximación; tras cinco niveles se conserva $[a_5,d_5,d_4,d_3,d_2,d_1]$. Para 1024 muestras, las longitudes son $32,32,64,128,256,512$ respectivamente, con extensión periódica. La transformación críticamente muestreada no aumenta ni reduce por sí sola el número de coeficientes.
+
+\paragraph{Filtros ortonormales.} Haar usa $h_0=[1,1]/\sqrt{2}$. Para Daubechies de cuatro coeficientes (db2) \cite{daubechies1992}, se adopta la convención de convolución
+\begin{equation}
+ h_0=\frac{[1-\sqrt3,3-\sqrt3,3+\sqrt3,1+\sqrt3]}{4\sqrt2}.
+\end{equation}
+Para ambos, con longitud $L$, $h_1[n]=(-1)^{n+1}h_0[L-1-n]$ y $g_i[n]=h_i[L-1-n]$. Haar tiene un momento nulo y db2 tiene dos; por ello db2 anula tendencias lineales en los detalles interiores y ofrece mayor selectividad, a cambio de filtros más largos. La figura~\ref{fig:p13a_filtros} compara las respuestas de análisis. El valor de $\sqrt2$ en la banda de paso es consistente con el diezmado y la normalización ortonormal.
+\begin{figure}[htbp]\centering
+\includegraphics[width=.85\linewidth]{Lab_3_4/informe/figuras/P13a_filtros.pdf}
+\caption{Respuestas teóricas de magnitud Haar y db2. Cálculo en Python, sin datos experimentales.}\label{fig:p13a_filtros}
+\end{figure}
+\paragraph{Reconstrucción perfecta.} Sean $H_i(z)$ y $G_i(z)$ las funciones de transferencia de análisis y síntesis. Por la identidad de diezmado e interpolación, la salida es
+\begin{equation}
+\begin{aligned}
+\widehat X(z)={}&\tfrac12[G_0(z)H_0(z)+G_1(z)H_1(z)]X(z)\\
+ &+\tfrac12[G_0(z)H_0(-z)+G_1(z)H_1(-z)]X(-z).
+\end{aligned}
+\end{equation}
+La primera expresión multiplica la señal original y la segunda representa alias. Para reconstruir salvo un retardo entero $\ell$, se requiere
+\begin{align}
+G_0(z)H_0(-z)+G_1(z)H_1(-z)&=0,\\
+G_0(z)H_0(z)+G_1(z)H_1(z)&=2z^{-\ell}.
+\end{align}
+Para Haar, $H_0=(1+z^{-1})/\sqrt2$, $H_1=(-1+z^{-1})/\sqrt2$, $G_0=H_0$, $G_1=-H_1$. Al sustituir se obtiene alias nulo y $H_0^2-H_1^2=2z^{-1}$, por tanto $\widehat X=z^{-1}X$. Para db2, la convolución de los cuatro filtros en Python comprueba ambas igualdades con errores máximos de coeficiente de $5.6\times10^{-17}$ (alias) y $6.7\times10^{-16}$ (distorsión), con $\ell=3$. Son residuos numéricos en doble precisión, no mediciones del ESP32. La validación de la implementación por bloques exige también compensar la fase/retardo y usar condiciones de borde coherentes.
+
+\paragraph{Partición tiempo--frecuencia.} La DWT tiene bandas nominales $D_j:[f_s/2^{j+1},f_s/2^j]$ y una aproximación $A_J:[0,f_s/2^{J+1}]$. Los filtros reales se solapan; estos intervalos no son límites rectangulares exactos. El banco polifásico del Problema 1 divide $[0,f_s/2]$ en 32 bandas uniformes de ancho $f_s/64$, con paso temporal de 32 muestras y prototipo de 512 coeficientes. En MP3, la MDCT del Problema 3 subdivide cada subbanda en 18 líneas (bloque largo) o 6 (corto), con ventanas de 36 o 12 muestras de subbanda y solapamiento del 50\% \cite{princen1986,iso11172}. A 44,1 kHz las separaciones nominales son 38,28 y 114,84 Hz y los saltos de ventana 13,06 y 4,35 ms. No incluyen el soporte del banco polifásico previo. Este banco es de reconstrucción casi perfecta, mientras que la MDCT admite cancelación temporal de alias con ventanas compatibles. La DWT ortonormal admite reconstrucción perfecta antes de cuantificar o descartar coeficientes.
+\begin{figure}[htbp]\centering
+\includegraphics[width=.91\linewidth]{Lab_3_4/informe/figuras/P13a_teselacion.pdf}
+\caption{Teselación nominal comparada a 44,1 kHz. Los paneles MDCT amplían las dos primeras subbandas. Las celdas indican pasos temporales, no el soporte completo de los filtros ni de las ventanas.}\label{fig:p13a_teselacion}
+\end{figure}
+La DWT favorece la localización de transitorios de alta frecuencia y el análisis de componentes lentas con bandas más estrechas; el banco uniforme no adapta el ancho a la frecuencia, y la MDCT adapta el compromiso mediante conmutación de ventanas. La DWT no incorpora por sí misma un modelo perceptual. Su utilidad para el ESP32 se evaluará en los incisos siguientes.

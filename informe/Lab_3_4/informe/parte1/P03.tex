@@ -1,0 +1,55 @@
+\subsection{Problema 3: MDCT, Conmutación de Ventanas y Reducción de Alias (Hito 1)}
+
+Cada subbanda se refina mediante una MDCT de $N=18$ líneas (bloque largo, $2N=36$) o tres MDCT de $N=6$ líneas (bloque corto, $2N=12$), generando 576 coeficientes por gránulo~\cite{princen1986,malvar1990}:
+\begin{equation}
+    X[k] = \sum_{n=0}^{2N-1} w[n]z[n]\cos\!\left[\frac{\pi}{4N}(2n+1+N)(2k+1)\right], \qquad k = 0,\dots,N-1.
+    \label{eq:mdct}
+\end{equation}
+
+\subsubsection{Demostración de TDAC simétrica y asimétrica (Incisos a y b)}
+Al aplicar la IMDCT (con factor $2/N$) y enventanar nuevamente con $w[n]$ sobre el bloque $X[k]$ de~\eqref{eq:mdct}:
+\begin{equation}
+    \hat{z}[n] = w[n]\frac{2}{N}\sum_{m=0}^{2N-1} w[m]z[m]
+    \sum_{k=0}^{N-1} \cos\!\left[\frac{\pi}{4N}(2m+1+N)(2k+1)\right]\cos\!\left[\frac{\pi}{4N}(2n+1+N)(2k+1)\right].
+\end{equation}
+Empleando $2\cos A\cos B = \cos(A-B) + \cos(A+B)$ y la identidad trigonométrica $\sum_{k=0}^{N-1}\cos((2k+1)\theta) = \frac{\sin(2N\theta)}{2\sin\theta}$ (que vale $+N$ para $\theta \in 2\pi\mathbb{Z}$, $-N$ para $\theta \in (2\mathbb{Z}+1)\pi$ y $0$ en los demás múltiplos de $\frac{\pi}{2N}$), el término $A-B$ selecciona $m=n$ con signo $+1$, mientras que $A+B$ selecciona $m=N-1-n$ con signo $-1$ en la primera mitad y $m=3N-1-n$ con signo $+1$ en la segunda mitad:
+\begin{equation}
+    \hat{z}[n] = \begin{cases}
+        w^2[n]z[n] - w[n]w[N-1-n]z[N-1-n], & 0 \le n \le N-1, \\
+        w^2[n]z[n] + w[n]w[3N-1-n]z[3N-1-n], & N \le n \le 2N-1.
+    \end{cases}
+    \label{eq:alias_tdac}
+\end{equation}
+Al solapar y sumar la segunda mitad de un bloque con ventana $w_a$ (índice $N+n$) y la primera mitad del bloque consecutivo con ventana $w_b$ (índice $n$), donde $z_a[N+n] = z_b[n]$ y $z_a[2N-1-n] = z_b[N-1-n]$, se obtiene para $n=0,\dots,N-1$:
+\begin{equation}
+    y[n] = \Big(w_a^2[N+n] + w_b^2[n]\Big)z_b[n]
+         + \Big(w_a[N+n]w_a[2N-1-n] - w_b[n]w_b[N-1-n]\Big)z_b[N-1-n].
+\end{equation}
+La reconstrucción perfecta $y[n] = z_b[n]$ exige la cancelación del término de alias temporal y ganancia unitaria (condición de Edler/Malvar~\cite{edler1989,malvar1992}):
+\begin{resaltado}
+\begin{equation}
+    w_a^2[N+n] + w_b^2[n] = 1, \qquad
+    w_a[N+n]w_a[2N-1-n] = w_b[n]w_b[N-1-n], \qquad n = 0,\dots,N-1.
+    \label{eq:tdac_asim}
+\end{equation}
+\end{resaltado}
+En el caso estacionario ($w_a = w_b = w$ simétrica, $w[2N-1-n] = w[n]$), la segunda ecuación se cumple idénticamente y la primera se reduce a la \textbf{condición de Princen y Bradley}~\cite{princen1986}:
+\begin{resaltado}
+\begin{equation}
+    w^2[n] + w^2[n+N] = 1, \qquad w[n] = w[2N-1-n], \qquad n = 0,\dots,N-1.
+    \label{eq:pb}
+\end{equation}
+\end{resaltado}
+
+\paragraph{Las cuatro ventanas normativas ($N=18$, $2N=36$) y necesidad de la ventana de inicio:}
+\begin{enumerate}
+    \item \textbf{Larga (tipo 0):} $w_0[n] = \sin\!\left(\frac{\pi}{36}(n+\frac{1}{2})\right)$, $0 \le n \le 35$.
+    \item \textbf{Inicio (tipo 1):} $\sin\!\left(\frac{\pi}{36}(n+\frac{1}{2})\right)$ en $[0,17]$; $1$ en $[18,23]$; $\sin\!\left(\frac{\pi}{12}(n-18+\frac{1}{2})\right)$ en $[24,29]$; $0$ en $[30,35]$.
+    \item \textbf{Corta (tipo 2):} Tres ventanas $w_2[n] = \sin\!\left(\frac{\pi}{12}(n+\frac{1}{2})\right)$ ($0 \le n \le 11$) ubicadas en $[6,17]$, $[12,23]$ y $[18,29]$.
+    \item \textbf{Parada (tipo 3):} $0$ en $[0,5]$; $\sin\!\left(\frac{\pi}{12}(n-6+\frac{1}{2})\right)$ en $[6,11]$; $1$ en $[12,17]$; $\sin\!\left(\frac{\pi}{36}(n+\frac{1}{2})\right)$ en $[18,35]$.
+\end{enumerate}
+Un paso directo de ventana larga a corta viola~\eqref{eq:tdac_asim} porque las pendientes y soportes de solapamiento no coinciden; la \textbf{ventana de inicio} acopla su mitad izquierda con la ventana larga y moldea su mitad derecha exactamente al perfil de la primera ventana corta (y la ventana de parada realiza el acoplamiento inverso). El script recibido comprueba únicamente la suma de cuadrados en L--L, L--START y STOP--L; faltan las fronteras con ventanas cortas y la comprobación del término de alias.
+
+\subsubsection{Incisos (c)--(f): inversión, alias y pre-eco}
+La inversión de frecuencia en las subbandas impares se implementa mediante $(-1)^n$. Las mariposas tienen matriz $B=\left(\begin{smallmatrix}c_s&c_a\\-c_a&c_s\end{smallmatrix}\right)$, con $c_s^2+c_a^2=1$; por tanto $B^TB=I$ y la inversa es la transpuesta. La separación nominal de líneas es $f_s/1152=38.28$ Hz en bloque largo y $f_s/384=114.84$ Hz en corto; los soportes temporales son 26.12 y 8.71 ms. El script compara el error previo al ataque entre bloques largos y adaptativos; se requiere repetir con reconstrucción validada y retardo compensado. No se atribuye una reducción de pre-eco al códec sin dicha prueba.
+\figuraplaceholder{Lab_3_4/informe/figuras/fig_p3_mdct_alias.pdf}{Barrido y error de pre-eco del prototipo recibido; resultados preliminares.}{fig:p3}

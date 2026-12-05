@@ -1,0 +1,34 @@
+\subsection{Problema 5: Formateo del Flujo de Bits y Decodificador (Hito 2)}
+
+\subsubsection{Estructura de trama, CRC-16 y regla de relleno (Inciso a)}
+Cada trama empaquetada MSB primero consta de: (i) cabecera de 32 bits (palabra de sincronía \texttt{0xFFF}, MPEG-1, Layer III, bit de protección, índice de tasa, $f_s=44.1\text{ kHz}$, bit de relleno y modo mono); (ii) verificación CRC-16 opcional con polinomio generador $G(x) = x^{16} + x^{15} + x^2 + 1$ (\texttt{0x8005}, valor inicial \texttt{0xFFFF}); (iii) información lateral (\texttt{side\_info}, 17 bytes en mono); y (iv) datos principales (\texttt{main\_data}).
+
+\paragraph{Justificación del relleno (\textit{padding}):} Como cada trama equivale a $1152/f_s$ segundos, el tamaño exacto en bytes a tasa $R$ es $B = \frac{1152 R}{8 f_s} = \frac{144 R}{f_s}$. Para $f_s = 44.1\text{ kHz}$, $B$ no es entero (Tabla~\ref{tab:padding}); activar \texttt{padding\_bit = 1} (+1 byte) cuando la fracción acumulada supera la unidad garantiza que la tasa efectiva converja exactamente a $R$.
+
+\begin{table}[H]
+    \centering
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \caption{Dimensionamiento de trama y regla de relleno para $f_s = 44.1\text{ kHz}$ (mono).}
+    \label{tab:padding}
+    \begin{tabular}{@{}cccc@{}}
+        \toprule
+        \tabhead \textbf{Tasa $R$} &
+        \textbf{$144R/f_s$} &
+        \textbf{Longitud sin / con} &
+        \textbf{Razón de compresión} \\
+        \tabhead \textbf{(kbit/s)} &
+        \textbf{(bytes/trama)} &
+        \textbf{relleno (bytes)} &
+        \textbf{teórica} \\
+        \midrule
+        64  & $208.9796$ & $208 / 209$ & $11.025 : 1$ \\
+        \tabzebra 96  & $313.4694$ & $313 / 314$ & $7.350 : 1$ \\
+        128 & $417.9592$ & $417 / 418$ & $5.513 : 1$ \\
+        \tabzebra 192 & $626.9388$ & $626 / 627$ & $3.675 : 1$ \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsubsection{Incisos (b)--(d): decodificación, interoperabilidad y BER}
+La cadena prevista es sincronización, información lateral y reserva, factores de escala, Huffman, recuantificación, reordenamiento de bloques cortos, alias inverso, IMDCT, inversión de frecuencia y síntesis. El RAR contiene componentes de reconstrucción local, pero no un decodificador integral desde un archivo MP3 ni archivos MP3 de salida. \texttt{format\_frame.m} empaqueta bits y relleno; en el evaluador P6 se invoca con datos principales y laterales nulos. \texttt{run\_p5\_validacion\_ber.m} requiere un MP3 existente; utiliza módulo fijo de 418 bytes, que no respeta necesariamente todas las longitudes con padding. Debe corregirse para recorrer las cabeceras de cada trama, registrar los bits realmente invertidos y medir BER de $10^{-5}$ y $10^{-4}$. Interoperabilidad, efectos audibles y comparación con reconstrucción local quedan pendientes; no se reporta una prueba FFmpeg exitosa sin su registro.

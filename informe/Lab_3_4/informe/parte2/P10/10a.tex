@@ -1,0 +1,16 @@
+\subsubsection*{10(a) Grabación PCM y latencia de escritura en microSD}
+Para mantener la coherencia con el Problema 7 se seleccionó $f_s=44.1\,\mathrm{kHz}$, un canal y PCM de 16 bits. La tasa de datos y el tamaño de audio para $T=60\,\mathrm{s}$ son
+\begin{equation}
+ R=2f_s=88\,200\ \mathrm{B/s},\qquad D=RT=5\,292\,000\ \mathrm{B}.
+\end{equation}
+El firmware de ensayo recibe el canal izquierdo mediante I$^2$S0, convierte las muestras a punto flotante, aplica el bloqueador de continua de 20 Hz del Problema 7 y cuantifica a 16 bits con saturación. El contenedor RIFF/WAV se serializa en orden \textit{little-endian}: PCM (etiqueta 1), un canal, frecuencia $f_s$, tasa $R$, alineamiento de 2 bytes y resolución de 16 bits. Se incluye un bloque auxiliar \texttt{JUNK} antes de \texttt{data} para alinear el inicio de los datos al byte 512. Las escrituras de audio se realizan en bloques $B=4096$ bytes (ocho sectores lógicos de 512 bytes), con periodo nominal $T_B=B/R=46.44\,\mathrm{ms}$. El último bloque contiene 4064 bytes PCM y un bloque auxiliar \texttt{JUNK} de 32 bytes; el relleno no forma parte del audio. Al cerrar se reescriben los tamaños RIFF y \texttt{data}. El archivo completo esperado contiene 5\,292\,544 bytes.
+
+La adquisición y escritura se desacoplan mediante un conjunto de 16 bloques de 4096 bytes en SRAM (64 KiB de carga útil) y dos colas FreeRTOS que transfieren índices de bloques libres y listos. Se mide la duración de cada llamada de escritura y de sincronización \texttt{flush}, sin imprimir por el puerto serie durante la captura. El CSV se genera después de cerrar el WAV. Esta latencia es la observada por el firmware, no una medición directa de la programación interna de la memoria flash de la tarjeta.
+
+Sea $L_{\max}$ la mayor latencia observada, expresada en segundos, y $q_{\max}$ la mayor cantidad de bloques ocupados durante la adquisición. El mínimo teórico de bytes para absorber una pausa aislada de escritura es $R L_{\max}$. Se propone dimensionar la carga útil del conjunto de bloques mediante
+\begin{equation}
+ B_{\mathrm{rec}}=B\max\left(\left\lceil\frac{1.5 R L_{\max}}{B}\right\rceil+2,\ q_{\max}+1\right),
+\end{equation}
+con un margen del 50\% para variaciones, dos bloques de reserva para adquisición/escritura y una comprobación adicional de ocupación. Este dimensionamiento es preliminar y debe contrastarse con la SRAM libre, el rendimiento sostenido y una nueva prueba sin pérdida de datos; no garantiza la absorción de pausas consecutivas arbitrarias.
+
+\IfFileExists{Lab_3_4/informe/parte2/P10/10a_resultados.tex}{\input{Lab_3_4/informe/parte2/P10/10a_resultados.tex}}{\porcompletar{Incorporar CSV y WAV de 60 s validados, latencias media, percentil 99 y máxima, ocupación, dimensionamiento numérico final y evidencia del circuito. No se dispone aún de mediciones físicas de este ensayo.}}

@@ -1,0 +1,46 @@
+\subsection{Problema 1: Banco de Filtros Polifásico de Análisis y Síntesis (Hito 1)}
+
+El banco de análisis divide el espectro en 32 subbandas de igual ancho ($\Delta f = f_s / 64 = 689.0625\text{ Hz}$ para $f_s = 44.1\text{ kHz}$) mediante modulación coseno de un prototipo paso-bajo de 512 coeficientes~\cite{rothweiler1983,nussbaumer1984}. Por cada 32 muestras nuevas ingresadas a una memoria FIFO $X$ de 512 posiciones, la norma~\cite{iso11172} computa ($i=0,\dots,511$; $k=0,\dots,63$; $m=0,\dots,31$):
+\begin{align}
+    Z[i] &= C[i]X[i], &
+    Y[k] &= \sum_{j=0}^{7} Z[k+64j], \notag \\
+    S[m] &= \sum_{k=0}^{63} M[m][k]Y[k], &
+    M[m][k] &= \cos\!\left[\frac{(2m+1)(k-16)\pi}{64}\right].
+    \label{eq:polifasico}
+\end{align}
+
+\subsubsection{Demostración de equivalencia y reducción computacional (Inciso a)}
+El filtrado directo de $x[n]$ con $h_m[n] = h[n]\cos\!\left[\frac{(2m+1)(n-16)\pi}{64}\right]$ seguido de diezmado por 32 evalúa, en el instante $n_0 = 32r$ donde la FIFO almacena $X[i] = x[n_0 - i]$, la suma:
+\begin{equation}
+    S[m] = \sum_{i=0}^{511} h[i]\cos\!\left[\frac{(2m+1)(i-16)\pi}{64}\right] X[i].
+\end{equation}
+Descomponiendo el índice $i = k + 64j$ con $k \in \{0,\dots,63\}$ y $j \in \{0,\dots,7\}$, y aprovechando que $(2m+1)$ es siempre impar, se cumple la propiedad de antiperiodicidad cada 64 muestras:
+\begin{align}
+    \cos\!\left[\frac{(2m+1)(k + 64j - 16)\pi}{64}\right]
+    &= \cos\!\left[\frac{(2m+1)(k-16)\pi}{64} + (2m+1)j\pi\right]\notag\\
+    &= (-1)^j \cos\!\left[\frac{(2m+1)(k-16)\pi}{64}\right].
+\end{align}
+Factorizando el coseno fuera de la sumatoria en $j$ resulta:
+\begin{equation}
+    S[m] = \sum_{k=0}^{63} \underbrace{\cos\!\left[\frac{(2m+1)(k-16)\pi}{64}\right]}_{M[m][k]}
+           \sum_{j=0}^{7} \underbrace{(-1)^j h[k+64j]}_{C[k+64j]} X[k+64j].
+\end{equation}
+De aquí se identifica la relación exacta entre el prototipo paso-bajo $h[n]$ y la ventana normativa $C[n]$:
+\begin{resaltado}
+\begin{equation}
+    C[i] = (-1)^{\lfloor i/64 \rfloor} h[i], \qquad i = 0,\dots,511.
+    \label{eq:signo_C}
+\end{equation}
+\end{resaltado}
+Esta alternancia de signo cada 64 muestras queda preabsorbida en $C[i]$, convirtiendo las sumas parciales $Y[k]$ en acumulaciones sin cambios de signo.
+
+\paragraph{Cuantificación de la reducción de operaciones:}
+\begin{itemize}
+    \item \textbf{Filtrado directo + diezmado por 32:} 32 filtros de 512 coeficientes evaluados cada 32 muestras de entrada exigen $\frac{32 \times 512}{32} = \mathbf{512\text{ multiplicaciones/muestra}}$.
+    \item \textbf{Realización polifásica~\eqref{eq:polifasico}:} 512 multiplicaciones en $Z[i] = C[i]X[i]$ más $32 \times 64 = 2048$ multiplicaciones en el producto matriz-vector $M \cdot Y$, ejecutados cada 32 muestras, exigen $\frac{512 + 2048}{32} = 16 + 64 = \mathbf{80\text{ multiplicaciones/muestra}}$.
+    \item \textbf{Ahorro:} La forma polifásica reduce el costo en un factor de \textbf{$6.4\times$} (\textbf{$84.38\%$ menos multiplicaciones}), incluso antes de explotar algoritmos rápidos tipo DCT sobre la matriz $M$.
+\end{itemize}
+
+\subsubsection{Incisos (b)--(e): pruebas de banco}
+El código \texttt{polyphase\_analysis.m} desplaza la FIFO de 512 muestras y produce 18 filas por gránulo; \texttt{polyphase\_synthesis.m} realiza la síntesis. El ancho de subbanda es $689.0625$ Hz. Los tonos de 1, 5 y 10.5 kHz corresponden a los índices 1, 7 y 15 (desde cero). Se incluye la figura original para la suma de tonos. El archivo normativo \texttt{C\_iso11172.txt} no está en el RAR; por tanto la configuración recurre a un prototipo sinc-Blackman. No se confirma el rechazo de la ventana ISO ni la SNR de reconstrucción afirmada en el borrador. Se requiere regenerar resultados con la ventana correcta, calcular fuga por tono, retardo y SNR compensada.
+\figuraplaceholder{Lab_3_4/informe/figuras/fig_p1_subbandas.pdf}{Ensayo preliminar entregado del banco de filtros; prototipo de respaldo según la configuración disponible.}{fig:p1}

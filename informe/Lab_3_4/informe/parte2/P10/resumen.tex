@@ -1,0 +1,42 @@
+\subsubsection*{10(a) Grabación PCM y latencia de escritura}
+Se implementó la grabación mono PCM de 16 bits a 44.1 kHz con I$^2$S0, filtro bloqueador de DC de 20 Hz y tarjeta microSD a 4 MHz. El firmware serializa la cabecera RIFF/WAV en orden little-endian, alinea los datos al sector de 512 B mediante \texttt{JUNK}, escribe bloques de 4096 B y actualiza RIFF y \texttt{data} al cierre. El conjunto de 16 bloques de SRAM (64 KiB), administrado mediante dos colas FreeRTOS, desacopla adquisición y escritura. Se midió escritura más sincronización sin impresión serie durante la captura. Los archivos P10A00.WAV/CSV/TXT verifican 60 s, 2\,646\,000 muestras, 5\,292\,000 B PCM, 1292 escrituras y ausencia de errores I$^2$S, desbordamientos, saturación del buffer y clipping.
+\begin{equation}
+ R=2f_s=88\,200\ \mathrm{B/s},\qquad T_B=4096/R=46.440\ \mathrm{ms}.
+\end{equation}
+La latencia media fue 15.484 ms, P95=38.489 ms, P99=56.553 ms y máxima 69.732 ms (bloque 768); 36 escrituras superaron $T_B$. Para una pausa aislada, $B_{\min}=\lceil R L_{\max}\rceil=6151$ B. Con margen del 50\%, dos bloques de reserva y ocupación máxima $q_{\max}=3$, se obtiene
+\begin{equation}
+N_B=\max\left(\left\lceil\frac{1.5 R L_{\max}}{4096}\right\rceil+2,q_{\max}+1\right)=5,
+\quad B_{\rm rec}=20\,480\ \mathrm{B}.
+\end{equation}
+Se mantienen los 64 KiB ensayados; 20 KiB es una estimación que requiere revalidación. Los resultados completos y las curvas se incluyen en el apéndice~\ref{app:p10detalle}.
+\subsubsection*{10(b) Ganancia de predicción}
+Para $d[n]=x[n]-ax[n-1]$ de una señal centrada y estacionaria, $\sigma_d^2=\sigma_x^2(1+a^2-2a\rho_1)$. Al minimizar respecto de $a$, se obtiene $a^*=\rho_1$ y
+\begin{equation}
+G_{p,\mathrm{opt}}=\frac{1}{1-\rho_1^2},\qquad G_{p,\mathrm{IMA}}=\frac{1}{2(1-\rho_1)}.
+\end{equation}
+El predictor fijo aporta ganancia para $\rho_1>0.5$. En intervalos confirmados de la grabación P10A00 (voz: 10--30 s; música: 30--50 s), se restó la media y estimó $\rho_1=\sum_{n=1}^{N-1}z[n]z[n-1]/\sum_{n=0}^{N-1}z^2[n]$.
+\begin{table}[H]\centering\small
+\caption{Autocorrelación medida y ganancias calculadas (dB).}
+\begin{tabular}{lrrr}\toprule Señal & $\rho_1$ & Óptimo & IMA \\ \midrule Voz & 0.979855 & 13.992 & 13.948 \\ Música & 0.919232 & 8.096 & 7.917 \\ \bottomrule\end{tabular}\end{table}
+Ambos casos cumplen la condición y el predictor fijo queda a menos de 0.18 dB del óptimo. IMA adapta el paso a la envolvente del residuo con reglas y tablas fijas, sin optimizar iterativamente los umbrales y niveles de reconstrucción como Lloyd--Max. Estas ganancias teóricas no equivalen a la SNR del códec.
+\subsubsection*{10(c) Códec IMA ADPCM}
+Se implementó en C y Python un códec sin bibliotecas de compresión: cabecera de 4 B (predictor PCM inicial, índice de paso y byte reservado), 252 B de códigos de 4 bits en orden de nibble bajo primero y saturación de predictor e índice. Por bloque, $N_b=1+2(256-4)=505$ muestras y $RC=1010/256=3.9453125:1$. El WAV usa etiqueta \texttt{0x0011} y segmento \texttt{fact}. Se verificó coincidencia C/Python de 5240 bloques y 2\,646\,000 muestras reconstruidas válidas; el último bloque contiene 200 muestras de relleno. FFmpeg decodificó el contenedor sin errores como comprobación externa.
+\subsubsection*{10(d) Tasa, distorsión y rendimiento}
+Se evaluó el mismo WAV en PC. La SNR segmentada usa ventanas activas de 20 ms (RMS superior o igual a $-60$ dBFS), acotadas a $[-10,35]$ dB. El MP3 de comparación se generó mediante LAME a 192 kbit/s; no corresponde al codificador propio de la Parte I.
+\begin{table}[H]\centering\small
+\caption{Tamaño, tasa y distorsión de la misma grabación.}
+\begin{tabular}{lrrrrr}\toprule Formato & Bytes & kbit/s & RC & SNR (dB) & SNR seg. (dB)\\\midrule
+PCM & 5\,292\,544 & 705.67 & 1.00 & $\infty$ & $\infty$\\
+ADPCM & 1\,341\,500 & 178.87 & 3.95 & 25.43 & 32.59\\
+MP3 LAME & 1\,441\,375 & 192.18 & 3.67 & 24.86 & 29.02\\\bottomrule\end{tabular}\end{table}
+En el ESP32 a 240 MHz (núcleo 1), se ensayaron 32 bloques reales, 100 repeticiones y 3200 llamadas por operación sin fallos de verificación. Se excluyeron E/S y comunicación serie; la carga estimada es $100 C f_s/f_{CPU}$.
+\begin{table}[H]\centering\small
+\caption{Ciclos por muestra y carga estimada de un núcleo; una ejecución.}
+\begin{tabular}{lrrrr}\toprule Operación & Media & Mínimo & Máximo & CPU (\%)\\\midrule
+ADPCM cod. & 112.5629 & 111.2614 & 116.3446 & 2.0683\\
+ADPCM dec. & 81.2892 & 80.4634 & 83.3683 & 1.4937\\
+PCM empaq. & 13.2283 & 13.0356 & 14.9010 & 0.2431\\
+PCM desempaq. & 16.1156 & 16.0416 & 17.9030 & 0.2961\\\bottomrule\end{tabular}\end{table}
+La carga combinada de ADPCM es 3.5620\% sin ecualización ni E/S. ADPCM codifica forma de onda, mientras que MP3 asigna distorsión según el enmascaramiento; la SNR por sí sola no establece preferencia auditiva. No se dispone de una evaluación de escucha ni de un MP3 propio verificable para esta señal.
+\subsubsection*{10(e) Grabación en memoria RAM (diseño)}
+Para $T=5$ s y un canal, $M_{16}=2f_sT$, $M_{32}=4f_sT$. A 44.1 kHz se requieren 441\,000 B y 882\,000 B, respectivamente. Se propone un modo específico de 16 kHz con 80\,000 muestras int16 (160\,000 B, 156.25 KiB), frente a 320\,000 B (312.5 KiB) en float32. Se debe comprobar la SRAM interna contigua disponible antes de reservar el buffer; el WROOM-32 no tiene PSRAM. El flujo previsto es grabar, ecualizar en bloques float32 y reproducir por I$^2$S1, sin segundo buffer de audio completo. A 16 kHz se propone desplazar el high-shelf de 8 a 6 kHz para evitar Nyquist; los coeficientes se recalculan con la nueva $f_s$. No se atribuye ninguna medición física a este diseño.

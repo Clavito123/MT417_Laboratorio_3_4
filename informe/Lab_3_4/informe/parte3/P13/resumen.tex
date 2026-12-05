@@ -1,0 +1,15 @@
+\subsection{Análisis multirresolución y reconstrucción perfecta}
+En la convención de Mallat \cite{mallat}, $V_{j+1}=V_j\oplus W_j$; la aproximación y el detalle se obtienen filtrando con $h_0,h_1$ y diezmando por dos. Las funciones de escala y wavelet satisfacen $\phi(t)=\sqrt2\sum_n g_0[n]\phi(2t-n)$ y $\psi(t)=\sqrt2\sum_n g_1[n]\phi(2t-n)$. Los filtros de análisis Haar y db2 \cite{daubechies1992} tienen dos y cuatro coeficientes, respectivamente, y uno y dos momentos nulos. Con $h_1[n]=(-1)^{n+1}h_0[L-1-n]$ y $g_i[n]=h_i[L-1-n]$, el banco cumple las condiciones
+\begin{align}
+G_0(z)H_0(-z)+G_1(z)H_1(-z)&=0,\\
+G_0(z)H_0(z)+G_1(z)H_1(z)&=2z^{-\ell}.
+\end{align}
+La primera cancela alias y la segunda garantiza reconstrucción salvo retardo. Para Haar, $H_0^2-H_1^2=2z^{-1}$; para db2 se verificaron en Python residuos de alias y distorsión de $5.6\times10^{-17}$ y $6.7\times10^{-16}$, respectivamente, con retardo de tres muestras. Son pruebas numéricas, no del ESP32. A diferencia de las 32 subbandas uniformes del banco polifásico y de la MDCT con bloques largos/cortos, la DWT divide por octavas y ofrece resolución temporal más fina en frecuencias altas. El desarrollo y las figuras teóricas están en el apéndice~\ref{app:p13detalle}.
+\subsection{Lifting, energía, reducción de ruido y compresión (diseño)}
+Con $N=1024$ y $J=5$, la DWT conserva 1024 coeficientes con extensión periódica. Para Haar, separar pares $e[k]=x[2k]$, $o[k]=x[2k+1]$, predecir $d=o-e$, actualizar $s=e+d/2$ y normalizar $a=\sqrt2s$, $D=-d/\sqrt2$. La inversa deshace las operaciones en orden inverso. Para db2 se requiere factorizar el banco polifásico en etapas de predicción, actualización y escala, y contrastar con convolución y reconstrucción en el ESP32. A 16 kHz las bandas nominales son $D_1$: 4--8 kHz, $D_2$: 2--4 kHz, $D_3$: 1--2 kHz, $D_4$: 0.5--1 kHz, $D_5$: 0.25--0.5 kHz y $A_5$: 0--0.25 kHz. No son bandas rectangulares: el ecualizador tiene respuestas solapadas y no una correspondencia uno a uno. Se propone visualizar $E_j=\sum_k|d_j[k]|^2$ y $E_{A_5}$, normalizados por la energía total de la trama.
+Para reducción de ruido se usa el umbralado suave \cite{donoho1995}:
+\begin{equation}
+\eta(d,\lambda)=\operatorname{sgn}(d)\max(|d|-\lambda,0),\quad
+\lambda=\hat\sigma\sqrt{2\ln N},\quad \hat\sigma=\mathrm{MAD}(d_1)/0.6745.
+\end{equation}
+La extensión simétrica reduce discontinuidades artificiales en los bordes; se debe usar la misma convención en la inversa. La SNR de reducción de ruido exige una referencia limpia conocida; una grabación ambiental por sí sola no la proporciona. Para compresión se propone anular coeficientes pequeños, cuantificar uniformemente, codificar rachas de ceros y símbolos mediante Huffman, incluir metadatos y reconstruir por DWT inversa. Se compara tasa real (incluidas cabeceras) y SNR con ADPCM y MP3 de la misma señal. No se han realizado pruebas de lifting embebido, energía en tiempo real, denoising ni compresión wavelet.

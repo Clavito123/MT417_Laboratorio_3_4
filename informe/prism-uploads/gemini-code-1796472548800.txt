@@ -1,0 +1,681 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Paquetes esenciales ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{geometry}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+
+\geometry{margin=2.2cm}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!70!black,
+  citecolor=green!50!black,
+  urlcolor=blue!70!black
+}
+
+% Comando para marcar resultados experimentales aún pendientes
+\newcommand{\porcompletar}[1]{\textcolor{red!75!black}{\textbf{[POR COMPLETAR: #1]}}}
+
+% Entorno para enunciados de la guía
+\newenvironment{enunciado}{\begin{quote}\small\itshape}{\end{quote}}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  keywordstyle=\color{blue!80!black},
+  commentstyle=\color{green!45!black},
+  stringstyle=\color{orange!80!black},
+  showstringspaces=false,
+  tabsize=2
+}
+
+% --- Datos de carátula ---
+\title{\textbf{Universidad Nacional de Ingeniería}\\
+\large Facultad de Ingeniería Mecánica -- Ingeniería Mecatrónica\\[0.6em]
+\textbf{MT417 -- Procesamiento Digital de Señales}\\
+\large Laboratorio 3--4: Codificación del MP3 y Sistema Embebido de Grabación, Ecualización y Reproducción de Audio}
+
+\author{\porcompletar{Apellidos, nombres y códigos de los integrantes del grupo}\\
+Docente: Guillermo Joo \quad|\quad Asistente: Ronald Portocarrero\\
+Ciclo Académico 2026-II}
+
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\listoffigures
+\listoftables
+\newpage
+
+% =========================================================================
+% 1. RESUMEN
+% =========================================================================
+\section{Resumen}
+En este informe se desarrolla e integra un sistema completo de procesamiento y codificación de audio digital en dos entornos complementarios: un codificador y decodificador MPEG-1 Audio Layer III (MP3) implementado desde cero en MATLAB (Parte I) y un sistema embebido autónomo de adquisición, filtrado, ecualización, compresión y reproducción en tiempo real sobre un microcontrolador ESP32-WROOM-32 (Parte II), complementado con un estudio de viabilidad de la Transformada Wavelet Discreta (DWT) mediante esquema \textit{lifting}. En la Parte I se formulan y analizan el banco polifásico pseudo-QMF de 32 subbandas (reduciendo el costo computacional de 512 a 80 multiplicaciones por muestra, un ahorro del $84.38\%$), el modelo psicoacústico 2, la MDCT con conmutación adaptativa de ventanas y mariposas de reducción de alias, la cuantificación no uniforme con desplazamiento $-0.0946$, la codificación de Huffman y la reserva de bits. En la Parte II se valida la arquitectura de hardware con micrófono I$^2$S INMP441, amplificador clase D MAX98357A, almacenamiento microSD de 64\,GB y procesamiento en precisión simple (\texttt{esp-dsp}) a $f_s = 44.1\text{ kHz}$. La caracterización en silencio durante $10.00\text{ s}$ arroja un ruido ponderado A de $-88.51\text{ dBFS(A)}$, un ruido equivalente de entrada de $31.49\text{ dBA SPL}$ y una SNR efectiva de $62.51\text{ dBA}$ (frente a $61\text{ dBA}$ nominales). En el banco de pruebas de filtrado sobre el ESP32 a $240\text{ MHz}$, las rutinas en ensamblador Xtensa LX6 alcanzan aceleraciones de $4.00\times$ para el FIR de orden $N=64$ ($290.20\text{ cyc/muestra}$) y $2.76\times$ para el biquad Butterworth ($17.14\text{ cyc/muestra}$), con discrepancia máxima frente a MATLAB inferior a $0.0006\text{ dB}$ y un costo $16.93\times$ menor para la realización IIR, lo que sustenta su selección para el ecualizador paramétrico de tres bandas ($0.94\%$ de CPU a $44.1\text{ kHz}$). \porcompletar{Añadir cifras finales de SNR/NMR/MUSHRA (P6), ADPCM (P10), reproductor (P11--P12) y DWT (P13) al concluir las pruebas restantes.}
+
+% =========================================================================
+% 2. INTRODUCCIÓN
+% =========================================================================
+\section{Introducción}
+La codificación perceptual de audio y el procesamiento digital de señales (DSP) en sistemas embebidos constituyen dos pilares de la ingeniería de audio contemporánea. Por un lado, el estándar MPEG-1 Audio Layer III (MP3) \cite{iso11172} aprovecha las propiedades psicoacústicas del sistema auditivo humano —en particular el enmascaramiento frecuencial y temporal— para lograr razones de compresión superiores a $10:1$ sin degradación perceptible en tasas medias. Por otro lado, la ejecución de algoritmos de audio en tiempo real sobre microcontroladores de bajo costo exige un diseño cuidadoso de la cadena de conversión analógico-digital/digital-analógica, la gestión determinista de memoria SRAM y DMA, el uso de aritmética de punto flotante simple o punto fijo y el aprovechamiento de instrucciones optimizadas del procesador.
+
+\subsection{Objetivos y contribuciones}
+El trabajo aborda tres ejes técnicos integrados:
+\begin{enumerate}
+  \item Diseñar e implementar desde cero en MATLAB un codificador y decodificador MPEG-1 Layer III completo (Problemas 1 a 6), validando cada etapa desde su formulación matemática hasta métricas objetivas (SER, SNR, SNR segmentada, NMR) y subjetivas (MUSHRA).
+  \item Diseñar, construir y caracterizar un sistema embebido autónomo de grabación, filtrado, ecualización paramétrica y reproducción basado en un módulo ESP32-WROOM-32 (Problemas 7 a 12), operando con periféricos I$^2$S independientes, tarjeta microSD y la biblioteca \texttt{esp-dsp}.
+  \item Investigar e implementar la Transformada Wavelet Discreta (DWT) por esquema \textit{lifting} en el ESP32 (Problema 13), evaluando su desempeño en análisis multirresolución, reducción de ruido por umbralado suave y compresión frente a ADPCM y MP3.
+\end{enumerate}
+
+% =========================================================================
+% 3. MARCO TEÓRICO
+% =========================================================================
+\section{Marco Teórico}
+
+\subsection{Psicoacústica y enmascaramiento}
+El oído interno analiza el sonido mediante un banco de filtros auditivos de ancho de banda no uniforme denominados bandas críticas. La correspondencia entre frecuencia lineal $f$ (en Hz) y la escala de tasa de bandas críticas $z(f)$ (en Bark), así como el umbral absoluto de audición en silencio $T_q(f)$ (en dB SPL), se modelan analíticamente mediante \cite{painter2000}:
+\begin{align}
+  z(f) &= 13 \arctan(0.00076\,f) + 3.5 \arctan\!\left(\left(\frac{f}{7500}\right)^2\right) \quad [\text{Bark}], \label{eq:bark}\\
+  T_q(f) &= 3.64\left(\frac{f}{1000}\right)^{-0.8} - 6.5\,e^{-0.6(f/1000 - 3.3)^2} + 10^{-3}\left(\frac{f}{1000}\right)^4 \quad [\text{dB SPL}]. \label{eq:tq}
+\end{align}
+Cuando coexisten componentes espectrales intensas (enmascaradores) y débiles, el umbral efectivo de audición se eleva según la función de dispersión en escala Bark y el carácter tonal o ruidoso del enmascarador. Todo error de cuantificación cuya potencia permanezca por debajo del umbral de enmascaramiento resulta inaudible.
+
+\subsection{Bancos de filtros polifásicos y MDCT}
+MPEG-1 Layer III emplea un banco de filtros híbrido: primero un banco polifásico modulado por coseno (pseudo-QMF) de 32 subbandas uniformes, y a continuación una Transformada Discreta del Coseno Modificada (MDCT) en cada subbanda \cite{iso11172,princen1986}. La MDCT es una transformada solapada críticamente muestreada ($2N$ muestras de entrada a $N$ coeficientes espectrales) que cancela el alias temporal en la síntesis (TDAC) siempre que las ventanas consecutivas cumplan la condición de Princen--Bradley. La conmutación adaptativa entre bloques largos ($N=18$, alta resolución espectral) y cortos ($N_s=6$, alta resolución temporal) mitiga el artefacto de pre-eco en transitorios.
+
+\subsection{Cuantificación no uniforme y codificación entrópica}
+En el codificador MP3, los coeficientes MDCT se cuantifican con una ley de potencia $3/4$, asignando mayor resolución relativa a amplitudes pequeñas y manteniendo el error proporcional a la magnitud espectral. Los índices resultantes se agrupan en regiones y se codifican sin pérdidas mediante tablas fijas de Huffman \cite{huffman1952}, complementadas con un esquema de reserva de bits (\textit{bit reservoir}) que absorbe picos de demanda en tramas complejas sin violar la tasa constante (CBR).
+
+\subsection{Filtros IIR, transformación bilineal y ecualización paramétrica}
+Los filtros digitales IIR de audio se obtienen a partir de prototipos analógicos $H_a(s)$ aplicando la transformación bilineal:
+\begin{equation}
+  s = \frac{2}{T}\frac{1 - z^{-1}}{1 + z^{-1}}, \qquad \Omega = \frac{2}{T}\tan\!\left(\frac{\omega}{2}\right), \label{eq:bilineal}
+\end{equation}
+donde la predistorsión $\Omega_c = \frac{2}{T}\tan(\omega_c/2)$ compensa la compresión no lineal del eje frecuencial cerca de Nyquist. Para ecualización paramétrica en tiempo real, las ecuaciones de Bristow-Johnson \cite{rbj} definen secciones de segundo orden (\textit{biquads}) de tipo \textit{low-shelf}, \textit{peaking} EQ y \textit{high-shelf} en cascada, ejecutadas con mínima sensibilidad numérica mediante la Forma Directa II Transpuesta \cite{oppenheim}.
+
+\subsection{ADPCM y Transformada Wavelet Discreta}
+La modulación por impulsos codificados diferencial adaptativa (IMA ADPCM) explota la correlación muestra a muestra del audio mediante un predictor de primer orden y un cuantificador de 4 bits cuyo paso se adapta geométricamente según una tabla de 89 niveles, logrando una compresión fija de $4:1$ respecto a PCM de 16 bits con costo computacional mínimo. Por su parte, la Transformada Wavelet Discreta (DWT) realiza un análisis multirresolución diádico mediante bancos de filtros de dos canales que descomponen la señal en octavas \cite{mallat}. Su factorización mediante el esquema \textit{lifting} permite cálculo \textit{in-place}, reconstrucción perfecta y reducción de operaciones aritméticas, habilitando tanto reducción de ruido por umbralado suave de Donoho--Johnstone \cite{donoho1995} como compresión embebida.
+
+% =========================================================================
+% 4. PARTE I: CODIFICADOR MP3
+% =========================================================================
+\section{Parte I: Codificador y Decodificador MPEG-1 Layer III}
+
+\subsection{Problema 1: Banco de filtros polifásico de análisis y síntesis}
+
+\subsubsection*{1.1 Equivalencia polifásica y reducción de multiplicaciones}
+El banco de análisis de la norma \cite{iso11172} opera sobre una memoria FIFO $X$ de 512 posiciones que recibe 32 muestras nuevas por iteración:
+\begin{equation}
+  Z[i] = C[i]X[i], \qquad Y[k] = \sum_{j=0}^{7} Z[k+64j], \qquad S[m] = \sum_{k=0}^{63} M[m][k]\,Y[k], \label{eq:polyphase}
+\end{equation}
+con $M[m][k] = \cos\!\left(\frac{(2m+1)(k-16)\pi}{64}\right)$, $i=0,\dots,511$, $k=0,\dots,63$ y $m=0,\dots,31$.
+
+\textbf{Demostración:} el núcleo cosenoidal satisface la antiperiodicidad de periodo 64:
+\begin{equation}
+  \cos\!\left(\frac{(2m+1)(k+64j-16)\pi}{64}\right) = \cos\!\left(\frac{(2m+1)(k-16)\pi}{64} + (2m+1)j\pi\right) = (-1)^j M[m][k].
+\end{equation}
+Sustituyendo $Y[k]$ y $Z[k+64j]$ en \eqref{eq:polyphase} e indexando $i = 64j + k$:
+\begin{equation}
+  S[m] = \sum_{k=0}^{63}\sum_{j=0}^{7} M[m][k]\,C[64j+k]\,X[64j+k] = \sum_{i=0}^{511} \underbrace{(-1)^{\lfloor i/64\rfloor} C[i]}_{h[i]}\cos\!\left(\frac{(2m+1)(i-16)\pi}{64}\right) X[i].
+\end{equation}
+Por tanto, $C[64j+k] = (-1)^j h[64j+k]$ alterna el signo del filtro prototipo $h[n]$ cada 64 muestras, demostrando que \eqref{eq:polyphase} equivale exactamente a filtrar $x[n]$ con $h_m[n] = h[n]\cos\!\left((2m+1)(n-16)\pi/64\right)$ y diezmar por 32.
+
+\textbf{Cuantificación de operaciones:} el filtrado directo de 32 filtros FIR de 512 coeficientes antes de diezmar requiere $32 \times 512 = 16\,384$ multiplicaciones cada 32 muestras de entrada, es decir, \textbf{512 multiplicaciones por muestra}. La estructura polifásica ejecuta 512 productos para $Z[i]$ y $32 \times 64 = 2048$ productos para $M\cdot Y$, totalizando $2560$ multiplicaciones cada 32 muestras, es decir, \textbf{80 multiplicaciones por muestra} (una reducción de $6.4\times$, equivalente a un ahorro del \textbf{84.38\%}, ampliable mediante factorización tipo DCT rápida sobre $M$).
+
+\subsubsection*{1.2--1.5 Implementación, respuesta en frecuencia, prueba de tonos y reconstrucción}
+El banco de análisis produce una matriz de $18 \times 32$ muestras de subbanda por gránulo (576 muestras de entrada) y $36 \times 32$ por trama (1152 muestras). El banco es de reconstrucción casi perfecta (\textit{pseudo-QMF}) porque la ventana prototipo de 512 coeficientes suprime únicamente el alias entre bandas adyacentes mediante simetría en la banda de transición, dejando un alias residual despreciable proveniente de bandas no adyacentes (limitado por la atenuación en banda de rechazo del prototipo, $>96\text{ dB}$). Para $f_s = 44.1\text{ kHz}$ (ancho de subbanda $\Delta f_{\text{sb}} = 689.0625\text{ Hz}$), los tonos de prueba se esperan en las subbandas $m=1$ ($1\text{ kHz}$), $m=7$ ($5\text{ kHz}$) y $m=15$ ($10.5\text{ kHz}$).
+
+\porcompletar{Insertar las 3 figuras de \texttt{run\_problema1.m} (\texttt{fig\_p1\_subbandas.png}, \texttt{fig\_p1\_tonos.png} y \texttt{fig\_p1\_reconstruccion.png}) junto con la atenuación medida en banda de rechazo, ancho de transición, fugas entre subbandas, retardo experimental por correlación cruzada y SER de reconstrucción.}
+
+\subsection{Problema 2: Modelo psicoacústico 2}
+La escala Bark \eqref{eq:bark} posee bandas críticas de $\sim 100\text{ Hz}$ en bajas frecuencias y varios kHz en altas frecuencias. Las 32 subbandas uniformes del Problema 1 tienen ancho fijo de $689.06\text{ Hz}$, insuficiente para resolver las primeras 6 bandas críticas en graves; por ello, el modelo psicoacústico 2 calcula los umbrales sobre particiones de aproximadamente $1/3$ de banda crítica obtenidas desde una FFT con ventana de Hann de 1024 puntos (largo, $\Delta f = 43.07\text{ Hz}$) y 256 puntos (corto, $\Delta f = 172.27\text{ Hz}$).
+
+A partir de la predicción lineal de magnitud $\hat{r} = 2r_{t-1}-r_{t-2}$ y fase $\hat{\phi} = 2\phi_{t-1}-\phi_{t-2}$, la medida de impredictibilidad
+\begin{equation}
+  c_w = \frac{\sqrt{(r\cos\phi - \hat{r}\cos\hat{\phi})^2 + (r\sin\phi - \hat{r}\sin\hat{\phi})^2}}{r + |\hat{r}|} \label{eq:unpred}
+\end{equation}
+tiende a $0$ para sinusoides estacionarias (amplitud constante e incremento de fase lineal) y toma valores $\ge 0.5$ para ruido de fase aleatoria. Agrupando por partición $b$ la energía $e_b$ y la impredictibilidad ponderada $c_b = \sum_{w\in b} e_w c_w$, y convolucionando ambas con la función de dispersión para obtener $e_{cb}$ y $c_{tb}$, el cociente $c_{tb}/e_{cb}$ representa una impredictibilidad media ponderada por la energía dispersada. El índice de tonalidad $t_b = \mathrm{clip}_{[0,1]}(-0.299 - 0.43\ln(c_{tb}/e_{cb}))$ interpola la relación señal a máscara exigida $\mathrm{SNR}_b = \max(\mathrm{minval}_b,\, 29\,t_b + 6(1-t_b))\text{ dB}$, reflejando que un tono puro enmascara ruido con menor eficacia (requiere $29\text{ dB}$ de relación señal a máscara) que un ruido de banda estrecha enmascarando un tono ($6\text{ dB}$). La entropía perceptual $\mathrm{PE}$ gobierna la máquina de estados de conmutación de ventanas (\texttt{larga} $\to$ \texttt{inicio} $\to$ \texttt{corta} $\to$ \texttt{parada}) bajo el criterio $\mathrm{PE} > 1800$.
+
+\porcompletar{Insertar gráficas de $z(f)$ y $T_q(f)$ (20\,Hz--20\,kHz) y las 3 figuras de \texttt{psymodel2.m} (espectro/umbral/$T_q$, tonalidad y evolución temporal de PE con tipos de bloque) para voz, música densa y transitorios.}
+
+\subsection{Problema 3: MDCT, conmutación de ventanas y reducción de alias}
+
+\subsubsection*{3.1--3.2 Demostración de TDAC, ventanas asimétricas y necesidad de la ventana de inicio}
+La MDCT de longitud $2N$ a $N$ coeficientes y su inversa enventanada sobre bloques solapados $r$ y $r+1$ generan en la zona de solapamiento ($n=0,\dots,N-1$):
+\begin{equation}
+  \hat{z}_r[N+n] + \hat{z}_{r+1}[n] = \big(w_a^2[N+n] + w_b^2[n]\big)z_{r+1}[n] + \big(w_a[N+n]w_a[2N-1-n] - w_b[n]w_b[N-1-n]\big)z_{r+1}[N-1-n]. \label{eq:tdac}
+\end{equation}
+La reconstrucción perfecta exige las condiciones asimétricas de Princen--Bradley:
+\begin{equation}
+  w_a^2[N+n] + w_b^2[n] = 1, \qquad w_a[N+n]w_a[2N-1-n] = w_b[n]w_b[N-1-n], \qquad n=0,\dots,N-1, \label{eq:pb_asym}
+\end{equation}
+que se reducen a $w^2[n] + w^2[n+N] = 1$ y $w[n] = w[2N-1-n]$ cuando $w_a = w_b$. La norma define cuatro ventanas ($N=18$ para larga/inicio/parada; tres bloques cortos con $N_s=6$): la ventana \textbf{inicio} (tipo 1) es indispensable como puente entre un bloque largo (solapamiento seno de 18 muestras) y un bloque corto (solapamiento seno de 6 muestras), evitando alias temporal severo en la transición.
+
+\subsubsection*{3.3--3.5 Inversión espectral, mariposas de alias y resolución tiempo-frecuencia}
+Tras el diezmado por 32 del banco polifásico, las subbandas impares ($m$ impar) caen en múltiplos impares de $\pi$, invirtiendo su orden espectral en $[0,\pi]$; multiplicar las muestras impares por $(-1)^n = e^{j\pi n}$ revierte esta inversión antes de la MDCT. En las 31 fronteras entre subbandas de bloques largos, ocho mariposas aplican una rotación ortogonal con parámetros $c_{s,i} = (1+c_i^2)^{-1/2}$ y $c_{a,i} = c_i(1+c_i^2)^{-1/2}$ ($c_{s,i}^2 + c_{a,i}^2 = 1$), cuya inversa en el decodificador es exactamente su transpuesta. La Tabla~\ref{tab:mdct_res} resume la resolución tiempo-frecuencia resultante a $44.1\text{ kHz}$.
+
+\begin{table}[H]
+  \centering
+  \caption{Resolución en tiempo y frecuencia de la MDCT a $f_s = 44.1\text{ kHz}$ (ancho de subbanda $689.0625\text{ Hz}$).}
+  \label{tab:mdct_res}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    \textbf{Tipo de bloque} & \textbf{Líneas/subb.} & \textbf{Líneas totales} & \textbf{Resolución $\Delta f$} & \textbf{Duración ventana (paso)} \\
+    \midrule
+    Bloque largo & 18 & 576 & $38.28\text{ Hz}$ & $26.12\text{ ms}$ ($13.06\text{ ms}$) \\
+    Bloque corto & 6  & 192 & $114.84\text{ Hz}$ & $8.71\text{ ms}$ ($4.35\text{ ms}$) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\porcompletar{Insertar verificación numérica de \eqref{eq:pb_asym} ($<10^{-15}$), gráfica de barrido con/sin mariposas de alias y medición en dB de la reducción de pre-eco en los $10\text{ ms}$ previos al transitorio a $64\text{ kbit/s}$.}
+
+\subsection{Problema 4: Cuantificación no uniforme, lazos de control y Huffman}
+La cuantificación $i_s = \mathrm{nint}((|x_r|/\Delta)^{3/4} - 0.0946)$ comprime el rango dinámico antes del redondeo uniforme, concentrando mayor precisión en amplitudes pequeñas; el desplazamiento $-0.0946$ eleva los umbrales de decisión de $0.5$ a $0.5946$ en el dominio comprimido para minimizar el error cuadrático medio tras la expansión inversa $|i_s|^{4/3}$ bajo distribuciones espectrales de cola pesada (laplacianas). La búsqueda de \texttt{global\_gain} por bisección converge en a lo sumo $\lceil\log_2 256\rceil = 8$ iteraciones frente a hasta 256 en búsqueda lineal. El lazo externo amplifica las bandas cuya distorsión supera $x_{\min}$ mediante factores de escala, \texttt{preflag} y \texttt{scalefac\_scale}, deteniéndose cuando no quedan bandas violadas, se saturan todos los factores o se agotan las iteraciones/bits.
+
+En la etapa sin pérdidas, las 32 tablas fijas de Huffman del estándar minimizan los bits de \texttt{big\_values} (tres subregiones + \texttt{linbits}) y \texttt{count1}, introduciendo respecto a la entropía empírica $H$ una redundancia adicional debida a la divergencia $D_{\mathrm{KL}}(p_{\text{emp}}\|p_{\text{tabla}})$. Finalmente, la reserva de bits (\texttt{main\_data\_begin}, hasta $511\text{ bytes}$ de retroceso) desacopla el inicio lógico de los datos principales del tamaño fijo CBR de trama, prestando bits sobrantes de tramas estacionarias a los transitorios.
+
+\porcompletar{Insertar verificación numérica de MSE laplaciano con/sin $-0.0946$, gráfica NMR antes/después del lazo, tabla $\bar{L}-H$ por tabla Huffman, bits ahorrados por \texttt{scfsi} y evolución de la reserva de bits junto con PE.}
+
+\subsection{Problema 5: Formateo del flujo de bits y decodificador}
+Cada trama MPEG-1 Layer III comienza con una cabecera de 32 bits (sincronía \texttt{0xFFF}, versión, capa, CRC-16 opcional $x^{16}+x^{15}+x^2+1$, tasa, $f_s$, relleno y modo) seguida de $17\text{ bytes}$ de información lateral en mono. Como el tamaño exacto $144\,R/f_s$ no es entero para $f_s = 44.1\text{ kHz}$ (por ejemplo, $417.959\text{ bytes}$ a $128\text{ kbit/s}$), el bit de relleno (\textit{padding}) intercala tramas de $\lfloor 144\,R/f_s\rfloor$ y $\lfloor 144\,R/f_s\rfloor + 1$ bytes para mantener la tasa media exacta. Dado que los códigos de Huffman son de longitud variable y la reserva de bits entrelaza datos principales entre tramas vecinas, un error de bit en el flujo principal desincroniza la decodificación y propaga artefactos a través de tramas consecutivas.
+
+\porcompletar{Reportar verificación con \texttt{ffmpeg -v error -i salida.mp3 -f null -}, comparación entre decodificador propio y FFmpeg, y pruebas de robustez a BER $10^{-5}$ y $10^{-4}$.}
+
+\subsection{Problema 6: Tasa, distorsión, calidad y complejidad}
+La SNR global pondera todas las frecuencias por igual y resulta un mal predictor de calidad perceptual: un ruido cuantificable en bandas enmascaradas produce baja SNR siendo inaudible, mientras que la NMR relaciona el error con el umbral de enmascaramiento. A bajas tasas ($64\text{ kbit/s}$), los artefactos característicos se asocian directamente con bloques del algoritmo: la limitación de ancho de banda surge de la región \texttt{rzero}, los \textit{birdies} provienen de la conmutación intermitente de bandas a cero entre gránulos y el pre-eco aparece cuando el ruido de cuantificación de un transitorio se dispersa en una ventana MDCT larga ($26.12\text{ ms}$). Asimismo, la fuerte asimetría computacional entre codificador (modelo psicoacústico y lazos iterativos) y decodificador (flujo determinista Huffman--IMDCT--síntesis polifásica) explica la viabilidad de decodificar MP3 en tiempo real sobre el ESP32.
+
+\begin{table}[H]
+  \centering
+  \caption{Resumen de compresión y métricas objetivas del codificador propio en MATLAB.}
+  \label{tab:p6_metricas}
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    \textbf{Señal / Tasa} & \textbf{Tamaño (kB)} & \textbf{Compresión} & \textbf{Tasa ef. (kbit/s)} & \textbf{SNR (dB)} & \textbf{SNR seg. (dB)} & \textbf{NMR media (dB)} \\
+    \midrule
+    \porcompletar{Voz (64--192)} & -- & -- & -- & -- & -- & -- \\
+    \porcompletar{Música (64--192)} & -- & -- & -- & -- & -- & -- \\
+    \porcompletar{Transitorios (64--192)} & -- & -- & -- & -- & -- & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\porcompletar{Insertar curvas SNR/SNRseg/NMR vs. tasa, espectrogramas a $64\text{ kbit/s}$, evaluación MUSHRA ($\ge 5$ oyentes), comparación con LAME/FFmpeg y diagrama de barras del perfilador de MATLAB.}
+
+% =========================================================================
+% 5. PARTE II: SISTEMA EMBEBIDO EN ESP32
+% =========================================================================
+\section{Parte II: Sistema Embebido de Audio en ESP32}
+
+\subsection{Requisitos y arquitectura de hardware}
+El dispositivo autónomo se implementa sobre un módulo \textbf{ESP32 DevKitC (ESP32-WROOM-32, 38 pines)}, de doble núcleo Xtensa LX6 a $240\text{ MHz}$ con FPU en precisión simple y $\approx 520\text{ KiB}$ de SRAM interna (sin PSRAM externa, por lo que el presupuesto de memoria se controla estrictamente en SRAM). La cadena de conversión física comprende:
+\begin{itemize}
+  \item \textbf{Adquisición:} micrófono MEMS digital \textbf{INMP441} (modulador $\Sigma\Delta$ y filtro de diezmado integrados) sobre \texttt{I2S0} en modo maestro receptor (palabras de 24 bits justificadas a la izquierda en ranuras de 32 bits, canal izquierdo con \texttt{L/R} a \texttt{GND}).
+  \item \textbf{Reproducción:} amplificador clase D monofónico con DAC I$^2$S integrado \textbf{MAX98357A} sobre \texttt{I2S1} en modo maestro transmisor, alimentado a $5\text{ V}$ y conectado en puente diferencial a un altavoz de $4\text{--}8\,\Omega$ (\texttt{SPK+}/\texttt{SPK-}, sin referenciar a \texttt{GND}).
+  \item \textbf{Almacenamiento:} tarjeta microSD de 64\,GB ($59\,652\text{ MB}$ útiles, inicializada a $8\text{ MHz}$) en bus SPI dedicado.
+  \item \textbf{Interfaz de usuario:} pantalla OLED I$^2$C ($3.3\text{ V}$), tres potenciómetros de $5\text{ k}\Omega$ en canales exclusivos de entrada de \texttt{ADC1} y tres pulsadores a \texttt{GND} con resistencia interna \texttt{INPUT\_PULLUP}.
+\end{itemize}
+La Tabla~\ref{tab:conexiones} detalla la asignación de pines implementada y verificada, respetando los pines de arranque (\textit{strapping}) y dejando \texttt{GPIO25} libre para el DAC interno de 8 bits del Problema 11.
+
+\begin{table}[H]
+  \centering
+  \caption{Mapa de conexiones implementado en el ESP32-WROOM-32 (38 pines).}
+  \label{tab:conexiones}
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    \textbf{Módulo / Función} & \textbf{Señal} & \textbf{Pin ESP32 (Placa)} & \textbf{Observaciones} \\
+    \midrule
+    Alimentación & 3V3 / 5V / GND & 3V3, 5V0, GND & 3V3 a INMP441, OLED y pots; 5V a MAX98357A \\
+    \midrule
+    \multirow{3}{*}{INMP441 (I$^2$S0 RX)}
+      & SCK & GPIO32 / P32 & Reloj de bit I$^2$S del micrófono \\
+      & WS  & GPIO33 / P33 & Word Select (\texttt{L/R} a \texttt{GND} $\rightarrow$ canal izq.) \\
+      & SD  & GPIO35 / P35 & Datos I$^2$S (GPIO exclusivo de entrada) \\
+    \midrule
+    \multirow{3}{*}{MAX98357A (I$^2$S1 TX)}
+      & BCLK & GPIO27 / P27 & Reloj de bit I$^2$S del amplificador \\
+      & LRC  & GPIO26 / P26 & Word Select del amplificador \\
+      & DIN  & GPIO13 / P13 & Datos I$^2$S; altavoz solo en \texttt{SPK+}/\texttt{SPK-} \\
+    \midrule
+    \multirow{2}{*}{OLED (I$^2$C)}
+      & SCL & GPIO22 / P22 & Reloj I$^2$C (alimentación $3.3\text{ V}$) \\
+      & SDA & GPIO21 / P21 & Datos I$^2$C \\
+    \midrule
+    \multirow{3}{*}{Potenciómetros ($5\text{ k}\Omega$)}
+      & Graves & GPIO34 / P34 & Cursor central a \texttt{ADC1} \\
+      & Medios & GPIO36 / SVP & Cursor central a \texttt{ADC1} \\
+      & Agudos & GPIO39 / SVN & Cursor central a \texttt{ADC1} \\
+    \midrule
+    \multirow{3}{*}{Pulsadores}
+      & B1 (Modo)        & GPIO16 / P16 & Entre GPIO y \texttt{GND} (\texttt{INPUT\_PULLUP}) \\
+      & B2 (Mute/Sel.)   & GPIO17 / P17 & Entre GPIO y \texttt{GND} (\texttt{INPUT\_PULLUP}) \\
+      & B3 (EQ ON/OFF)   & GPIO14 / P14 & Entre GPIO y \texttt{GND} (\texttt{INPUT\_PULLUP}) \\
+    \midrule
+    microSD (SPI) & SCK/MISO/MOSI/CS & 18, 19, 23, 5 & Bus SPI validado a $8\text{ MHz}$ ($59\,652\text{ MB}$) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Arquitectura de firmware}
+El firmware se estructura bajo FreeRTOS aprovechando ambos núcleos del Xtensa LX6 para aislar la latencia de E/S del procesamiento determinista de audio: el \textbf{Núcleo 0} atiende las tareas de adquisición (\texttt{task\_i2s\_rx}), acceso en bloques múltiplos de $512\text{ B}$ a la microSD (\texttt{task\_sd\_io}) e interfaz de usuario (\texttt{task\_ui}), mientras que el \textbf{Núcleo 1} ejecuta exclusivamente la cadena DSP (\texttt{task\_dsp}: decodificación $\to$ filtro $\to$ ecualizador de 3 biquads $\to$ control de margen $\to$ \texttt{I2S1 TX}). Para actualizar las ganancias del ecualizador sin clics ni condiciones de carrera se emplea conmutación atómica de doble banco de coeficientes (\texttt{eq\_bank\_t bank[2]}) al inicio de cada bloque de audio.
+
+\subsection{Problema 7: Caracterización del INMP441 y selección de $f_s$}
+
+\subsubsection*{7.1 Hoja de datos y justificación de la frecuencia de muestreo}
+Según la hoja de datos del INMP441 \cite{inmp441}, el transductor presenta una respuesta plana entre $60\text{ Hz}$ y $15\text{ kHz}$, sensibilidad nominal de $-26\text{ dBFS}$ a $94\text{ dB SPL}$ ($1\text{ Pa}$ a $1\text{ kHz}$, tolerancia $\pm 3\text{ dB}$), relación señal a ruido (SNR) de $61\text{ dBA}$, ruido equivalente de entrada (EIN) de $33\text{ dBA SPL}$, punto de sobrecarga acústica (AOP) de $120\text{ dB SPL}$ y rango de reloj \texttt{SCK} de $0.5\text{ a }3.2\text{ MHz}$ (equivalente a $f_s \in [7.8, 50]\text{ kHz}$ en formato de 64 ciclos por trama).
+
+Para preservar íntegramente la banda útil del micrófono hasta $15\text{ kHz}$, el criterio de Nyquist exige $f_s > 30\text{ kHz}$. Si se operara a $f_s = 16\text{ kHz}$, la banda quedaría truncada a $8\text{ kHz}$ y además la sección \textit{high-shelf} de $8\text{ kHz}$ del ecualizador degeneraría en Nyquist ($\omega_0 = \pi$). Dado que la reproducción MP3 estándar opera a $44.1\text{ kHz}$, se adopta una \textbf{frecuencia de muestreo unificada de $f_s = 44.1\text{ kHz}$} tanto para grabación como para reproducción, evitando la pérdida de ancho de banda del micrófono, eliminando reconfiguraciones de reloj I$^2$S en el modo monitoreo y garantizando coherencia con la banda de agudos del ecualizador (Problema 9).
+
+\subsubsection*{7.2 Configuración de \texttt{I2S0} y eliminación de componente continua}
+El periférico \texttt{I2S0} se configuró en modo maestro receptor a $f_s = 44.1\text{ kHz}$. En el arranque verificado del firmware se confirmó un heap libre inicial de $315\,828\text{ bytes}$, inicialización correcta de \texttt{dsps\_biquad\_f32\_ae32}, \texttt{I2S0}, \texttt{I2S1} y microSD ($59\,652\text{ MB}$ a $8\text{ MHz}$). Cada palabra de 32 bits recibida contiene la muestra en complemento a dos de 24 bits justificada a la izquierda; el firmware desplaza aritméticamente 8 bits a la derecha (\texttt{raw >> 8}) y normaliza por $2^{23}$ a punto flotante simple en $[-1, 1)$. Para remover el desplazamiento de continua nativo del sensor (\texttt{DC\_raw} $\approx -0.056$) sin alterar el contenido audible, se aplica un filtro paso-alto bloqueador de DC de primer orden:
+\begin{equation}
+  y[n] = \alpha\big(y[n-1] + x[n] - x[n-1]\big), \qquad \alpha = \frac{1}{1 + 2\pi f_c / f_s} = 0.997159, \label{eq:hpf_dc}
+\end{equation}
+con frecuencia de corte $f_c = 20.0\text{ Hz}$ (límite inferior audible y por debajo del corte acústico de $60\text{ Hz}$ del INMP441).
+
+\subsubsection*{7.3 Respuesta en frecuencia medida mediante barrido acústico}
+Se inyectaron tonos puros entre $100\text{ Hz}$ y $8\text{ kHz}$ a distancia fija $d = 5\text{ cm}$ frente al INMP441, registrando simultáneamente el nivel de presión sonora con un sonómetro móvil (Decibel X) y el valor RMS digital en el ESP32. Para comparar directamente contra la especificación de la hoja de datos ($-26\text{ dBFS}$ AES17 a $94\text{ dB SPL}$), se aplicó la conversión $+3.0103\text{ dB}$ desde RMS puro a dBFS AES17 y se evaluó la respuesta relativa normalizada a $1\text{ kHz}$ (Tabla~\ref{tab:p7_3} y Figura~\ref{fig:p7_3}).
+
+\begin{table}[H]
+  \centering
+  \caption{Caracterización acústica del INMP441 a distancia $d = 5\text{ cm}$ ($f_s = 44.1\text{ kHz}$).}
+  \label{tab:p7_3}
+  \begin{tabular}{@{}cccccccc@{}}
+    \toprule
+    $f$ \textbf{(Hz)} & \textbf{SPL (dB)} & \textbf{RMS ESP32} & \textbf{AES17 (dBFS)} & \textbf{Esperado (dBFS)} & \textbf{Desfase (dB)} & \textbf{Rel. med. (dB)} & \textbf{Rel. esp. (dB)} \\
+    \midrule
+    100  & 62.3  & $-81.1$ & $-78.1$ & $-57.7$ & $-20.4$ & $-36.4$ & $-27.9$ \\
+    250  & 64.1  & $-70.8$ & $-67.8$ & $-55.9$ & $-11.9$ & $-26.1$ & $-26.1$ \\
+    500  & 75.3  & $-58.2$ & $-55.2$ & $-44.7$ & $-10.5$ & $-13.5$ & $-14.9$ \\
+    1000 & 90.2  & $-44.7$ & $-41.7$ & $-29.8$ & $-11.9$ & $0.0$   & $0.0$   \\
+    2000 & 84.5  & $-41.3$ & $-38.3$ & $-35.5$ & $-2.8$  & $+3.4$  & $-5.7$  \\
+    4000 & 107.2 & $-36.7$ & $-33.7$ & $-12.8$ & $-20.9$ & $+8.0$  & $+17.0$ \\
+    6000 & 80.1  & $-44.7$ & $-41.7$ & $-39.9$ & $-1.8$  & $0.0$   & $-10.1$ \\
+    8000 & 90.8  & $-48.7$ & $-45.7$ & $-29.2$ & $-16.5$ & $-4.0$  & $+0.6$  \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{fig_p7_3_respuesta_inmp441.png}
+  \caption{Nivel medido (dBFS AES17) frente al esperado por sensibilidad nominal y respuesta relativa normalizada a $1\text{ kHz}$ del INMP441 a $d = 5\text{ cm}$.}
+  \label{fig:p7_3}
+\end{figure}
+
+\textbf{Discusión:} en la banda media ($250\text{--}1000\text{ Hz}$), la forma relativa coincide estrechamente con la excitación acústica ($0.0\text{ dB}$ de error relativo en $250\text{ Hz}$ y $+1.4\text{ dB}$ en $500\text{ Hz}$), observándose un desfase casi constante de $\approx -11.9\text{ dB}$ atribuible a la falta de calibración absoluta del sonómetro móvil y a la orientación del puerto acústico. En $100\text{ Hz}$, la caída adicional de $-8.5\text{ dB}$ relativos refleja la pobre radiación del altavoz de prueba, el límite inferior del INMP441 ($60\text{ Hz}$) y la proximidad a la transición del HPF. En altas frecuencias ($2\text{--}8\text{ kHz}$), la medición en campo cercano ($d = 5\text{ cm}$) frente a longitudes de onda comparables ($\lambda = 8.6\text{ cm}$ a $4\text{ kHz}$ y $4.3\text{ cm}$ a $8\text{ kHz}$) induce patrones de interferencia, reflexiones en la superficie de apoyo y diferencias de directividad entre la posición del celular y el puerto MEMS.
+
+\subsubsection*{7.4 Densidad espectral de ruido en silencio (Welch) y ponderación A}
+Se grabaron exactamente $10.00\text{ s}$ de silencio ambiental en la microSD (\texttt{/silencio\_44k.wav}, $882\,044\text{ bytes}$, PCM 16 bits a $44.1\text{ kHz}$). La densidad espectral de potencia (PSD) se estimó en MATLAB mediante el método de Welch (ventana de Hann de 4096 puntos, $50\%$ de solapamiento) y se integró entre $20\text{ Hz}$ y $20\text{ kHz}$ tanto de forma plana como con curva de ponderación A (IEC 61672-1), obteniéndose la Figura~\ref{fig:p7_4} y la Tabla~\ref{tab:p7_4}.
+
+\begin{table}[H]
+  \centering
+  \caption{Resultados de la caracterización de ruido propio del INMP441 en silencio ($10.00\text{ s}$, $f_s = 44.1\text{ kHz}$).}
+  \label{tab:p7_4}
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    \textbf{Métrica ($20\text{ Hz}\text{--}20\text{ kHz}$)} & \textbf{Valor medido} & \textbf{Hoja de datos \cite{inmp441}} \\
+    \midrule
+    Ruido integrado (plano)            & $-76.45\text{ dBFS}$    & -- \\
+    Ruido integrado (ponderación A)    & $-88.51\text{ dBFS(A)}$ & $-87.0\text{ dBFS(A)}$ (nominal) \\
+    Ruido equivalente de entrada (EIN) & $31.49\text{ dBA SPL}$  & $33.0\text{ dBA SPL}$ \\
+    SNR efectiva (ref. $94\text{ dB SPL}$) & $62.51\text{ dBA}$  & $61.0\text{ dBA}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{fig_p7_ruido_welch.png}
+  \caption{Densidad espectral de potencia (Welch) del silencio grabado en microSD con el INMP441, sin ponderación y con ponderación A.}
+  \label{fig:p7_4}
+\end{figure}
+
+\textbf{Discusión:} la ponderación A reduce la potencia de ruido integrada en $12.06\text{ dB}$ (de $-76.45$ a $-88.51\text{ dBFS(A)}$), demostrando que el ruido dominante del recinto se concentra en bajas frecuencias (armónicos de red de $60/120\text{ Hz}$ y vibraciones estructurales). Sobre $12\text{ kHz}$ se aprecia el leve ascenso típico del modelado de ruido (\textit{noise shaping}) del modulador $\Sigma\Delta$ del integrado. La mejora aparente de $1.51\text{ dB}$ en SNR ($62.51$ vs. $61\text{ dBA}$) cae holgadamente dentro de la tolerancia de sensibilidad del fabricante ($\pm 3\text{ dB}$), confirmando un entorno eléctrico limpio en la interfaz I$^2$S.
+
+\subsection{Problema 8: Filtros de audio fundamentales y realización en punto flotante}
+
+\subsubsection*{8.1 Cuatro filtros IIR fundamentales por transformación bilineal con predistorsión}
+Al aplicar la transformación bilineal \eqref{eq:bilineal}, el eje imaginario $s = j\Omega$ se mapea al círculo unitario $z = e^{j\omega}$ mediante $\Omega = \frac{2}{T}\tan(\omega/2)$. La predistorsión previa de la frecuencia de corte analógica $\Omega_c = \frac{2}{T}\tan(\omega_c/2)$ es imprescindible para asegurar que la frecuencia crítica digital coincida exactamente con $\omega_c = 2\pi f_c/f_s$, compensando la compresión no lineal que de otro modo desplazaría los cortes hacia abajo al acercarse a $f_s/2$.
+
+Se diseñaron y verificaron cuatro filtros IIR de segundo orden en forma normalizada ($a_0 = 1$), con función de transferencia y ecuación en diferencias generales:
+\begin{equation}
+  H(z) = \frac{b_0 + b_1 z^{-1} + b_2 z^{-2}}{1 + a_1 z^{-1} + a_2 z^{-2}}, \qquad
+  y[n] = b_0 x[n] + b_1 x[n-1] + b_2 x[n-2] - a_1 y[n-1] - a_2 y[n-2]. \label{eq:biquad_gen}
+\end{equation}
+\begin{enumerate}
+  \item \textbf{Paso-bajo Butterworth ($2.^\circ$ orden, $K = \tan(\pi f_c/f_s)$):} partiendo de $H_a(s) = \Omega_c^2 / (s^2 + \sqrt{2}\Omega_c s + \Omega_c^2)$ se obtiene $a_0 = 1+\sqrt{2}K+K^2$, $b_0=b_2=K^2/a_0$, $b_1=2K^2/a_0$, $a_1=2(K^2-1)/a_0$ y $a_2=(1-\sqrt{2}K+K^2)/a_0$.
+  \item \textbf{Paso-alto Chebyshev tipo I ($2.^\circ$ orden, rizado $R_p$ en banda pasante):} obtenido transformando el prototipo paso-bajo de polos complejos conjugados con $\varepsilon = \sqrt{10^{R_p/10}-1}$ mediante $s \leftarrow \Omega_c/s$ y transformación bilineal predistorsionada.
+  \item \textbf{Filtro \textit{Notch} (rechaza-banda, $\omega_0 = 2\pi f_0/f_s$, $\alpha = \sin\omega_0/(2Q)$):} $a_0 = 1+\alpha$, $b_0 = b_2 = 1/a_0$, $b_1 = a_1 = -2\cos\omega_0 / a_0$, $a_2 = (1-\alpha)/a_0$, produciendo ceros exactamente sobre el círculo unitario en $e^{\pm j\omega_0}$.
+  \item \textbf{\textit{Peaking} EQ (o \textit{Low-Shelf} de Bristow-Johnson, $A = 10^{\mathrm{dB}_{\text{gain}}/40}$):} para \textit{peaking} EQ, $a_0 = 1 + \alpha/A$, $b_0 = (1+\alpha A)/a_0$, $b_1 = a_1 = -2\cos\omega_0/a_0$, $b_2 = (1-\alpha A)/a_0$ y $a_2 = (1-\alpha/A)/a_0$.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{fig_p8_1_cuatro_filtros_2.png}
+  \caption{Respuesta en magnitud de los cuatro filtros IIR fundamentales diseñados mediante transformación bilineal con predistorsión.}
+  \label{fig:p8_1}
+\end{figure}
+
+\subsubsection*{8.2 Forma de realización óptima en punto flotante simple e implementación en \texttt{esp-dsp}}
+La unidad de punto flotante (FPU) del núcleo Xtensa LX6 del ESP32 ejecuta aritmética IEEE-754 de precisión simple (\texttt{float32}, 24 bits de mantisa) en hardware, mientras que \texttt{double} se emula por software con penalización superior a un orden de magnitud. La Tabla~\ref{tab:df_comp} compara las cuatro formas directas para una sección de segundo orden.
+
+\begin{table}[H]
+  \centering
+  \caption{Comparación de realizaciones de biquads IIR para hardware de punto flotante simple.}
+  \label{tab:df_comp}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    \textbf{Estructura} & \textbf{Mult./Sum.} & \textbf{Estados} & \textbf{Rango dinámico interno} & \textbf{Idoneidad en \texttt{float32}} \\
+    \midrule
+    Forma Directa I (DF-I) & $5 / 4$ & 4 & Bueno (ceros antes que polos) & Buena, mayor uso de registros \\
+    Forma Directa II (DF-II) & $5 / 4$ & 2 & Pobre (ganancia de polos primero) & Menor precisión en polos cercanos a 1 \\
+    DF-I Transpuesta & $5 / 4$ & 4 & Bueno & Mayor memoria de estado \\
+    \textbf{DF-II Transpuesta} & \textbf{$5 / 4$} & \textbf{2} & \textbf{Excelente (suma cancelada)} & \textbf{Óptima (mínimo ruido de redondeo)} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+En filtros de orden $M>2$, la forma directa única vuelve los polos exponencialmente sensibles a errores de redondeo de los coeficientes del polinomio denominador; descomponer $H(z)$ en cascada de secciones de segundo orden (\textit{biquads}) aísla cada par de polos conjugados y preserva la estabilidad. Inspeccionando el código fuente de la biblioteca \texttt{esp-dsp} \cite{espdsp}, la rutina \texttt{dsps\_biquad\_f32\_ae32} implementa la \textbf{Forma Directa II Transpuesta} con el arreglo \texttt{coef[5] = \{b0, b1, b2, a1, a2\}} y convención de signo negativo en la realimentación ($H(z) = \frac{b_0+b_1z^{-1}+b_2z^{-2}}{1+a_1z^{-1}+a_2z^{-2}}$):
+\begin{equation}
+  y[n] = b_0 x[n] + w_0[n-1], \qquad
+  w_0[n] = b_1 x[n] - a_1 y[n] + w_1[n-1], \qquad
+  w_1[n] = b_2 x[n] - a_2 y[n]. \label{eq:df2t}
+\end{equation}
+
+\subsubsection*{8.3 Sensibilidad de polos y redondeo a \texttt{float32} en \textit{low-shelf} ($f_0 = 200\text{ Hz}$)}
+Para evaluar el efecto de incrementar $f_s$ manteniendo fija $f_0 = 200\text{ Hz}$ ($Q = 0.7071$, equivalente a pendiente $S = 1$), se calcularon los radios de los polos $|p|$ y la desviación máxima en magnitud entre aritmética \texttt{double} (\texttt{float64}) y coeficientes redondeados a \texttt{float32} en $[20\text{ Hz},\, f_s/2)$. Los resultados exactos se resumen en la Tabla~\ref{tab:p8_3} y la Figura~\ref{fig:p8_3}.
+
+\begin{table}[H]
+  \centering
+  \caption{Radio de polos y desviación máxima por redondeo a \texttt{float32} de un \textit{low-shelf} ($f_0 = 200\text{ Hz}$, $Q = 0.7071$).}
+  \label{tab:p8_3}
+  \begin{tabular}{@{}cccccc@{}}
+    \toprule
+    \textbf{Ganancia} & $f_s$ \textbf{(kHz)} & \textbf{Radio $|p|$} & \textbf{Distancia $1 - |p|$} & \textbf{Desviación máx. \texttt{float32} (dB)} & \textbf{Frecuencia de máx. error} \\
+    \midrule
+    \multirow{2}{*}{$+6\text{ dB}$}
+      & $16.0$ & $0.954341$ & $0.045659$ & $8.54 \times 10^{-5}$ & $20.0\text{ Hz}$ \\
+      & $44.1$ & $0.983189$ & $0.016811$ & $4.82 \times 10^{-4}$ & $20.0\text{ Hz}$ \\
+    \midrule
+    \multirow{2}{*}{$+12\text{ dB}$}
+      & $16.0$ & $0.961437$ & $0.038563$ & $3.80 \times 10^{-5}$ & $20.0\text{ Hz}$ \\
+      & $44.1$ & $0.985836$ & $0.014164$ & $1.80 \times 10^{-4}$ & $20.0\text{ Hz}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{fig_p8_3_polos_float32_2.png}
+  \caption{Desplazamiento de polos hacia el círculo unitario y error de respuesta en magnitud al cuantificar coeficientes a \texttt{float32} para $f_s = 16\text{ kHz}$ frente a $44.1\text{ kHz}$.}
+  \label{fig:p8_3}
+\end{figure}
+
+\textbf{Discusión:} al elevar $f_s$ de $16\text{ kHz}$ a $44.1\text{ kHz}$ con $f_0 = 200\text{ Hz}$ fijo, la frecuencia normalizada $\omega_0 = 2\pi f_0/f_s$ cae de $0.0785\text{ rad}$ a $0.0285\text{ rad}$, acercando los polos casi $2.7\times$ más al punto $z=1$ del círculo unitario ($1-|p|$ pasa de $0.0457$ a $0.0168$ en $+6\text{ dB}$). En consecuencia, el error de redondeo a \texttt{float32} se amplifica en un factor de $\approx 5.6\times$ (de $8.54\times 10^{-5}\text{ dB}$ a $4.82\times 10^{-4}\text{ dB}$), aunque permanece completamente inaudible ($<0.0005\text{ dB}$) y muy lejos de la inestabilidad gracias a la representación en punto flotante simple y la estructura DF-II Transpuesta.
+
+\subsubsection*{8.4 Diseño comparativo FIR ($N=64$, Hamming) vs. Biquad Butterworth ($2.^\circ$ orden)}
+Para $f_c = 4\text{ kHz}$ y $f_s = 16\text{ kHz}$ ($\omega_c = \pi/2$, $K = \tan(\pi/4) = 1.0$), el filtro FIR paso-bajo de orden $N=64$ (65 coeficientes simétricos, normalizado a ganancia DC $\sum h[n] = 0.99999996$) exhibe \textbf{fase estrictamente lineal} con retardo de grupo constante $\tau_g = N/2 = 32\text{ muestras}$ ($2.00\text{ ms}$), transición estrecha (atenuación $-6.014\text{ dB}$ en $f_c$) y rechazo superior a $57.5\text{ dB}$ sobre $4.6\text{ kHz}$. Por el contrario, el biquad Butterworth de $2.^\circ$ orden tiene coeficientes exactos $b = [0.29289323,\; 0.58578646,\; 0.29289323]$ y $a = [1,\; 0,\; 0.17157288]$, logrando $-3.010\text{ dB}$ exactos en $f_c$, caída suave de $-12\text{ dB/octava}$, fase no lineal y retardo de grupo bajo y variable ($\approx 1\text{ a }2$ muestras en banda pasante). Ambos conjuntos de coeficientes se exportaron en precisión simple en el archivo de cabecera \texttt{p8\_coeffs.h} (incluido íntegro en el Apéndice~\ref{app:firmware}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{fig_p8_4_fir_vs_iir_2.png}
+  \caption{Comparación en magnitud, fase y retardo de grupo del FIR paso-bajo ($N=64$, Hamming) frente al biquad Butterworth de $2.^\circ$ orden ($f_c = 4\text{ kHz}$, $f_s = 16\text{ kHz}$).}
+  \label{fig:p8_4}
+\end{figure}
+
+\subsubsection*{8.5 Benchmark real en ESP32, verificación por barrido digital y decisión arquitectónica}
+Ambos filtros se ejecutaron en el ESP32-WROOM-32 a $240\text{ MHz}$ (heap libre $322\,628\text{ bytes}$, bloques de 512 muestras promediados sobre 200 iteraciones con \texttt{ESP.getCycleCount()}), comparando las versiones optimizadas en ensamblador Xtensa LX6 (\texttt{\_ae32}) frente a las versiones en C genérico (\texttt{\_ansi}). La Tabla~\ref{tab:p8_bench} presenta las mediciones reales.
+
+\begin{table}[H]
+  \centering
+  \caption{Benchmark de ciclos por muestra en ESP32 ($240\text{ MHz}$, bloque de 512 muestras, 200 iteraciones).}
+  \label{tab:p8_bench}
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Filtro} & \textbf{\texttt{ae32} (cyc/m)} & \textbf{\texttt{ansi} (cyc/m)} & \textbf{Aceleración} & \textbf{Error máx.} & \textbf{CPU a $44.1\text{ kHz}$ (1 núcleo)} \\
+    \midrule
+    FIR $N=64$ (65 taps)     & $290.20$ & $1159.56$ & $4.00\times$ & $0.00\times 10^{0}$ & $5.33\%$ \\
+    Biquad IIR ($2.^\circ$ orden) & $17.14$  & $47.25$   & $2.76\times$ & $0.00\times 10^{0}$ & $0.31\%$ \\
+    EQ paramétrico (3 biquads) & $51.42$ (est.) & $141.75$ (est.) & $2.76\times$ & -- & $0.94\%$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Adicionalmente, se inyectó un barrido digital de 22 frecuencias entre $100\text{ Hz}$ y $7500\text{ Hz}$ dentro del ESP32 (descartando las primeras 1024 muestras de transitorio y demodulando en cuadratura con ventana de Hann de 1024 muestras) y se contrastó directamente contra la respuesta teórica/MATLAB calculada desde \texttt{p8\_coeffs.h} (Tabla~\ref{tab:p8_sweep_summary} y Figura~\ref{fig:p8_5}; los 22 puntos completos figuran en el Apéndice~\ref{app:mediciones}).
+
+\begin{table}[H]
+  \centering
+  \caption{Verificación numérica del barrido digital en ESP32 frente a MATLAB/teoría (22 frecuencias, $100\text{--}7500\text{ Hz}$).}
+  \label{tab:p8_sweep_summary}
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Filtro} & \textbf{Magnitud en $f_c = 4\text{ kHz}$} & \textbf{Teórico en $f_c$} & \textbf{Rechazo medido} & \textbf{Error máx. abs.} & \textbf{RMSE global} \\
+    \midrule
+    FIR $N=64$ (Hamming) & $-6.014\text{ dB}$ & $-6.014\text{ dB}$ & $57.50\text{--}62.08\text{ dB}$ & $0.0006\text{ dB}$ ($100\text{ Hz}$) & $0.0003\text{ dB}$ \\
+    Biquad Butterworth   & $-3.010\text{ dB}$ & $-3.010\text{ dB}$ & $-40.26\text{ dB}$ ($7.5\text{ kHz}$) & $0.0005\text{ dB}$ ($5.5\text{ kHz}$) & $0.0003\text{ dB}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{fig_p8_5_verificacion_esp32_2.png}
+  \caption{Verificación de la respuesta en magnitud medida mediante barrido digital en el ESP32 (\texttt{esp-dsp}) superpuesta a la respuesta teórica en MATLAB.}
+  \label{fig:p8_5}
+\end{figure}
+
+\textbf{Decisión arquitectónica (IIR vs. FIR para el ecualizador del Problema 9):} con base en la evidencia teórica y experimental del Problema 8, el grupo selecciona una \textbf{arquitectura IIR en cascada de tres biquads} (\texttt{dsps\_biquad\_f32\_ae32}) en lugar de filtros FIR para el ecualizador paramétrico de tres bandas. Esta decisión se sustenta en cuatro argumentos cuantitativos:
+\begin{enumerate}
+  \item \textbf{Eficiencia computacional ($16.93\times$):} un único filtro FIR de 65 taps consume $290.20\text{ cyc/muestra}$ ($5.33\%$ de CPU a $44.1\text{ kHz}$), mientras que un biquad requiere solo $17.14\text{ cyc/muestra}$ ($0.31\%$), permitiendo ejecutar las tres bandas completas del ecualizador en apenas $0.94\%$ de un núcleo y reservando cómputo para la decodificación MP3/ADPCM y la DWT.
+  \item \textbf{Control paramétrico en tiempo real:} recalcular un ecualizador FIR al mover potenciómetros exigiría diseñar ventanas/FFT inversas de alto costo, mientras que los tres biquads de Bristow-Johnson requieren solo 15 coeficientes calculables en microsegundos e intercambiables sin clics mediante doble banco.
+  \item \textbf{Precisión numérica validada:} el análisis en \texttt{float32} a $44.1\text{ kHz}$ demostró desviaciones inferiores a $4.82\times 10^{-4}\text{ dB}$ incluso en la banda de graves ($200\text{ Hz}$), con error de implementación en hardware $\le 0.0005\text{ dB}$.
+  \item \textbf{Baja latencia:} frente al retardo fijo de 32 muestras del FIR ($2.0\text{ ms}$ a $16\text{ kHz}$), la cascada IIR aporta retardo mínimo en el modo monitoreo.
+\end{enumerate}
+
+\subsection{Problema 9: Ecualizador paramétrico de tres bandas}
+El ecualizador se implementa como la cascada de tres secciones de segundo orden de Bristow-Johnson \cite{rbj} (\textit{low-shelf} a $f_0 = 200\text{ Hz}$, \textit{peaking} EQ a $f_0 = 1000\text{ Hz}$ y \textit{high-shelf} a $f_0 = 8000\text{ Hz}$, con $Q = 0.7071$ y ganancias en $[-12, +12]\text{ dB}$):
+\begin{equation}
+  H_{\text{EQ}}(z) = H_{\text{LS}}(z)\,H_{\text{PK}}(z)\,H_{\text{HS}}(z) \implies 20\log_{10}|H_{\text{EQ}}(e^{j\omega})| = \sum_{k\in\{\text{LS,PK,HS}\}} 20\log_{10}|H_k(e^{j\omega})|. \label{eq:eq_cascada}
+\end{equation}
+Aunque la ganancia en decibelios es exactamente aditiva, la ganancia total en cada $f_0$ difiere de la configurada individualmente debido a la superposición de las colas de las secciones vecinas. Para filtros \textit{shelving}, la definición de pendiente $S$ satisface $1/Q = \sqrt{(A + 1/A)(1/S - 1) + 2}$, de modo que $S=1 \implies Q = 1/\sqrt{2} \approx 0.7071$.
+
+\textbf{Degeneración en Nyquist y resolución:} si se usara $f_s = 16\text{ kHz}$ con $f_0 = 8\text{ kHz}$, entonces $\omega_0 = 2\pi(8000)/16000 = \pi$, resultando $\sin\omega_0 = 0 \implies \alpha = 0$ y $\cos\omega_0 = -1$, por lo que $H_{\text{HS}}(z)$ degenera a una ganancia escalar constante y pierde su acción de filtrado. La adopción de $f_s = 44.1\text{ kHz}$ en todo el sistema (Problema 7.1) resuelve esta inconsistencia colocando $\omega_0 = 1.1398\text{ rad}$ lejos de Nyquist. Para prevenir saturación con realces de hasta $+12\text{ dB}$ se combina margen de preatenuación/limitador suave (\texttt{tanh} o compresor de pico) antes de cuantificar a 16 bits hacia \texttt{I2S1}.
+
+\porcompletar{Insertar cuantificación exacta de interacción de colas entre bandas, respuesta medida $\hat{H}(f) = \hat{S}_{xy}(f)/\hat{S}_{xx}(f)$ en 3 configuraciones (refuerzo graves, recorte medios, realce agudos) superpuesta a la teórica, curva de no linealidad/calibración del ADC1 y verificación sin clics al conmutar bancos.}
+
+\subsection{Problema 10: Grabación WAV PCM e IMA ADPCM en microSD}
+La grabación sin compresión escribe cabecera RIFF/WAV estándar en bloques múltiplos de $512\text{ bytes}$ (tamaño de sector SD) actualizando los tamaños al cierre. Para la compresión embebida IMA ADPCM ($4:1$), un predictor de primer orden $\hat{x}[n] = a\,x[n-1]$ con señal de autocorrelación normalizada $\rho_1 = R_{xx}[1]/R_{xx}[0]$ alcanza una ganancia de predicción $G_p = \sigma_x^2 / \sigma_d^2 = (1 + a^2 - 2a\rho_1)^{-1}$, maximizada para $a^* = \rho_1$ con $G_{p,\max} = (1 - \rho_1^2)^{-1}$.
+
+\porcompletar{Reportar latencia media y peor caso de escritura en microSD durante $60\text{ s}$, dimensionamiento del buffer circular en SRAM, comparación tasa-distorsión WAV vs. IMA ADPCM (SNR y SNR segmentada) y prueba del modo de grabación de $5\text{ s}$ en RAM.}
+
+\subsection{Problema 11: Reproductor MP3, WAV y ADPCM en tiempo real}
+Al emplear un único amplificador monofónico MAX98357A, la mezcla a mono previa al filtrado y ecualización reduce a la mitad el costo computacional de los biquads y la memoria de estado, manteniendo la respuesta lineal intacta. La reproducción de una trama MP3 de 1152 muestras a $44.1\text{ kHz}$ dispone de un presupuesto estricto de $26.12\text{ ms}$. La SNR teórica de cuantificación uniforme para una senoidal a plena escala es $\mathrm{SNR}_q \approx 6.02\,B + 1.76\text{ dB}$: $98.08\text{ dB}$ para el flujo I$^2$S de 16 bits del MAX98357A frente a $49.92\text{ dB}$ para el DAC interno de 8 bits del ESP32 (\texttt{GPIO25}).
+
+\porcompletar{Reportar integración del decodificador MP3 de punto fijo (Helix / \texttt{esp\_audio\_codec}), tiempos de decodificación y carga de CPU a 128 y 320\,kbit/s, conteo de subdesbordamientos I$^2$S, cambio de $f_s$ sin clics y medición comparativa de THD (MAX98357A vs. DAC interno de 8 bits a 1\,kHz).}
+
+\subsection{Problema 12: Integración, interfaz y validación del sistema}
+\porcompletar{Incluir diagrama de máquina de estados de la interfaz OLED/pulsadores, diagrama de tareas FreeRTOS (prioridades, núcleos y sincronización), medición y descomposición de la latencia micrófono--altavoz en modo Monitorear, análisis de realimentación acústica, presupuesto completo de SRAM/pilas/CPU por modo y reporte de la prueba de resistencia de $30\text{ min}$.}
+
+% =========================================================================
+% 6. WAVELETS EN EL ESP32
+% =========================================================================
+\section{Wavelets en el ESP32 (Problema 13)}
+El análisis multirresolución (MRA) \cite{mallat} construye una sucesión anidada de subespacios de aproximación $V_j$ y detalles ortogonales $W_j$ mediante un banco de filtros de dos canales $(h_0, h_1)$ con reconstrucción perfecta. A diferencia del banco polifásico (32 bandas de ancho uniforme $689\text{ Hz}$) y de la MDCT (partición uniforme dentro de cada subbanda, conmutada globalmente en el tiempo), la DWT diádica particiona el plano tiempo-frecuencia con ancho de banda proporcional a la frecuencia (factor $Q$ constante): alta resolución temporal en altas frecuencias y alta resolución frecuencial en bajas frecuencias. Para $f_s = 16\text{ kHz}$ y $J = 5$ niveles sobre tramas de $N = 1024$ muestras, las bandas resultantes son: $D_1\;[4, 8]\text{ kHz}$, $D_2\;[2, 4]\text{ kHz}$, $D_3\;[1, 2]\text{ kHz}$, $D_4\;[0.5, 1]\text{ kHz}$, $D_5\;[0.25, 0.5]\text{ kHz}$ y $A_5\;[0, 0.25]\text{ kHz}$, correspondiéndose directamente con las bandas de graves ($A_5$), medios ($D_4, D_3$) y agudos ($D_2, D_1$) del ecualizador.
+
+La reducción de ruido emplea el umbralado suave de Donoho y Johnstone \cite{donoho1995}:
+\begin{equation}
+  \eta_S(d, \lambda) = \mathrm{sgn}(d)\max(|d| - \lambda, 0), \qquad
+  \lambda = \hat{\sigma}\sqrt{2\ln N}, \qquad
+  \hat{\sigma} = \frac{\mathrm{MAD}(d_1)}{0.6745}. \label{eq:donoho}
+\end{equation}
+
+\porcompletar{Insertar implementación en C por esquema \textit{lifting} para Haar y Daubechies db2 ($J=5$, $N=1024$), verificación de reconstrucción perfecta y ciclos/trama en ESP32 frente a convolución, energía por nivel en tiempo real, comparación de umbralado suave vs. filtrado lineal del Problema 8 (SNR y escucha) y curva tasa-distorsión del compresor wavelet.}
+
+% =========================================================================
+% 7. DISCUSIÓN INTEGRADORA
+% =========================================================================
+\section{Discusión Integradora}
+El proyecto contrasta dos paradigmas de diseño DSP: el procesamiento perceptual de alta eficiencia en compresión (MP3 en MATLAB) frente al procesamiento embebido determinista de baja latencia y memoria acotada (ESP32-WROOM-32). Los resultados ya consolidados confirman que, sobre el ESP32 a $240\text{ MHz}$, el uso de instrucciones vectoriales/ensamblador (\texttt{esp-dsp}) multiplica el rendimiento entre $2.76\times$ y $4.00\times$ respecto a C estándar, haciendo que la ecualización paramétrica IIR consuma menos del $1\%$ de un núcleo a $44.1\text{ kHz}$. La principal limitación física del montaje actual es la ausencia de PSRAM en el módulo ESP32-WROOM-32, lo que acota el tamaño de los buffers circulares y la duración de la grabación en RAM.
+
+\begin{table}[H]
+  \centering
+  \caption{Tabla integradora de costo computacional y recursos en ESP32 ($240\text{ MHz}$).}
+  \label{tab:integradora}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    \textbf{Algoritmo / Módulo} & \textbf{Ciclos/muestra} & \textbf{CPU a $44.1\text{ kHz}$} & \textbf{Tasa / Compresión} & \textbf{Estado} \\
+    \midrule
+    Filtro FIR $N=64$ (\texttt{ae32})      & $290.20$ & $5.33\%$ & N/A & Medido (P8) \\
+    Biquad IIR $2.^\circ$ ord. (\texttt{ae32}) & $17.14$  & $0.31\%$ & N/A & Medido (P8) \\
+    EQ paramétrico 3 bandas (IIR)          & $51.42$  & $0.94\%$ & N/A & Validado (P8--P9) \\
+    IMA ADPCM                              & \porcompletar{--} & \porcompletar{--} & $4:1$ ($176.4\text{ kbit/s}$ a $44.1\text{ kHz}$) & Pendiente (P10) \\
+    Decodificador MP3 embebido             & \porcompletar{--} & \porcompletar{--} & $128\text{--}320\text{ kbit/s}$ & Pendiente (P11) \\
+    DWT \textit{lifting} (Haar / db2)      & \porcompletar{--} & \porcompletar{--} & \porcompletar{--} & Pendiente (P13) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\porcompletar{Insertar figura tasa-distorsión unificada comparando MP3 (Parte I), IMA ADPCM (P10) y compresor wavelet (P13), y ampliar líneas de trabajo futuro (PCB definitiva, estéreo conjunto y extensión a ESP32-S3/WROVER).}
+
+% =========================================================================
+% 8. CONCLUSIONES
+% =========================================================================
+\section{Conclusiones}
+\begin{enumerate}
+  \item La formulación polifásica del banco de análisis MPEG-1 Layer III con alternancia de signo $C[64j+k] = (-1)^j h[64j+k]$ reduce el costo computacional de $512$ a $80$ multiplicaciones por muestra de entrada, representando un ahorro del $84.38\%$ respecto del filtrado directo antes del diezmado.
+  \item La unificación de la frecuencia de muestreo en $f_s = 44.1\text{ kHz}$ en el sistema embebido cubre íntegramente la banda útil del INMP441 ($60\text{ Hz}\text{--}15\text{ kHz}$), coincide con el estándar de reproducción MP3 y evita la degeneración matemática ($\omega_0 = \pi$, $\alpha = 0$) de la sección \textit{high-shelf} de $8\text{ kHz}$ que ocurriría a $16\text{ kHz}$.
+  \item La caracterización acústica y de ruido propio del INMP441 en el ESP32 validó la integridad de la cadena I$^2$S0 y del filtro bloqueador de DC ($f_c = 20\text{ Hz}$, $\alpha = 0.997159$): en $10.00\text{ s}$ de silencio se midió un ruido ponderado A de $-88.51\text{ dBFS(A)}$, equivalente a un $\text{EIN} = 31.49\text{ dBA SPL}$ y $\text{SNR} = 62.51\text{ dBA}$, dentro de la tolerancia de $\pm 3\text{ dB}$ de la hoja de datos ($61\text{ dBA}$).
+  \item Las rutinas en ensamblador Xtensa LX6 de \texttt{esp-dsp} lograron en el ESP32 a $240\text{ MHz}$ aceleraciones exactas de $4.00\times$ en el FIR de 65 taps ($290.20$ vs. $1159.56\text{ cyc/muestra}$) y $2.76\times$ en el biquad IIR ($17.14$ vs. $47.25\text{ cyc/muestra}$), con error numérico nulo respecto a C estándar y discrepancia máxima $\le 0.0006\text{ dB}$ ($\text{RMSE} = 0.0003\text{ dB}$) frente a MATLAB en 22 frecuencias.
+  \item La realización IIR en Forma Directa II Transpuesta es $16.93\times$ más eficiente en CPU que el FIR de orden 64 ($0.31\%$ vs. $5.33\%$ de un núcleo a $44.1\text{ kHz}$) y mantiene desviaciones por redondeo a \texttt{float32} inferiores a $4.82\times 10^{-4}\text{ dB}$ a $44.1\text{ kHz}$ ($f_0 = 200\text{ Hz}$), justificando de manera concluyente su elección para el ecualizador paramétrico de tres bandas ($0.94\%$ de CPU).
+  \item \porcompletar{Agregar conclusiones cuantitativas finales de Parte I (P1--P6), ADPCM (P10), reproductor/latencia (P11--P12) y DWT \textit{lifting} (P13).}
+\end{enumerate}
+
+% =========================================================================
+% 9. REFERENCIAS
+% =========================================================================
+\begin{thebibliography}{12}
+  \bibitem{iso11172} ISO/IEC 11172-3:1993, \textit{Information technology -- Coding of moving pictures and associated audio for digital storage media at up to about 1.5 Mbit/s -- Part 3: Audio}, 1993.
+  \bibitem{painter2000} T. Painter y A. Spanias, ``Perceptual coding of digital audio'', \textit{Proceedings of the IEEE}, vol. 88, no. 4, pp. 451--515, 2000.
+  \bibitem{princen1986} J. Princen y A. Bradley, ``Analysis/synthesis filter bank design based on time domain aliasing cancellation'', \textit{IEEE Trans. ASSP}, vol. 34, no. 5, pp. 1153--1161, 1986.
+  \bibitem{huffman1952} D. A. Huffman, ``A method for the construction of minimum-redundancy codes'', \textit{Proc. IRE}, vol. 40, no. 9, pp. 1098--1101, 1952.
+  \bibitem{oppenheim} A. V. Oppenheim y R. W. Schafer, \textit{Discrete-Time Signal Processing}, 3.ª ed., Prentice Hall, 2009.
+  \bibitem{rbj} R. Bristow-Johnson, \textit{Cookbook formulae for audio EQ biquad filter coefficients}, 2005.
+  \bibitem{donoho1995} D. L. Donoho, ``De-noising by soft-thresholding'', \textit{IEEE Trans. Information Theory}, vol. 41, no. 3, pp. 613--627, 1995.
+  \bibitem{mallat} S. Mallat, \textit{A Wavelet Tour of Signal Processing}, 3.ª ed., Academic Press, 2009.
+  \bibitem{inmp441} InvenSense, \textit{INMP441 Omnidirectional Microphone with Bottom Port and I$^2$S Digital Output -- Datasheet}, Rev. 1.1, 2014.
+  \bibitem{max98357} Analog Devices / Maxim Integrated, \textit{MAX98357A/B Tiny, Low-Cost, PCM Class D Amplifier with Class AB Performance -- Datasheet}, 2019.
+  \bibitem{espdsp} Espressif Systems, \textit{ESP-DSP Library Documentation (Xtensa LX6 Optimizations)}, 2024.
+\end{thebibliography}
+
+% =========================================================================
+% 10. APÉNDICES
+% =========================================================================
+\appendix
+
+\section{Código MATLAB de la Parte I}
+\porcompletar{Incluir mediante \texttt{\textbackslash lstinputlisting} los módulos finales de \texttt{/parte1\_mp3} (\texttt{polyphase\_prototype.m}, \texttt{polyphase\_analysis.m}, \texttt{polyphase\_synthesis.m}, \texttt{psymodel2.m}, \texttt{hybrid\_mdct.m}, \texttt{outer\_loop.m}, \texttt{format\_frame.m} y \texttt{main\_parte1.m}).}
+
+\section{Firmware de la Parte II (ESP32) y Cabecera de Coeficientes}\label{app:firmware}
+A continuación se presenta la cabecera de coeficientes en precisión simple generada en MATLAB y validada en el Problema 8 (\texttt{p8\_coeffs.h}):
+
+\begin{lstlisting}[language=C, caption={Cabecera \texttt{p8\_coeffs.h} con los coeficientes \texttt{float32} del FIR ($N=64$) y del biquad Butterworth ($2.^\circ$ orden).}]
+#ifndef P8_COEFFS_H
+#define P8_COEFFS_H
+
+#define P8_FS 16000.0f
+#define P8_FC 4000.0f
+#define P8_FIR_TAPS 65
+
+static const float p8_fir_coeffs[65] = {
+  -1.56047488e-18f,  -8.44841939e-04f,   5.08429252e-18f,   1.09635422e-03f,  -2.24348339e-18f,
+  -1.58471311e-03f,  -3.78411556e-18f,   2.34986353e-03f,  -4.18852705e-18f,  -3.43734631e-03f,
+   2.01804574e-17f,   4.90208576e-03f,  -7.09949019e-18f,  -6.81490544e-03f,   8.78271258e-18f,
+   9.27395746e-03f,  -1.05332054e-17f,  -1.24255549e-02f,   1.22836991e-17f,   1.65044162e-02f,
+  -1.39669215e-17f,  -2.19178926e-02f,   1.55181879e-17f,   2.94424053e-02f,  -1.68778842e-17f,
+  -4.07562889e-02f,   1.79937591e-17f,   6.02506697e-02f,  -1.88229283e-17f,  -1.04082115e-01f,
+   1.93335287e-17f,   3.17850500e-01f,   5.00386775e-01f,   3.17850500e-01f,   1.93335287e-17f,
+  -1.04082115e-01f,  -1.88229283e-17f,   6.02506697e-02f,   1.79937591e-17f,  -4.07562889e-02f,
+  -1.68778842e-17f,   2.94424053e-02f,   1.55181879e-17f,  -2.19178926e-02f,  -1.39669215e-17f,
+   1.65044162e-02f,   1.22836991e-17f,  -1.24255549e-02f,  -1.05332054e-17f,   9.27395746e-03f,
+   8.78271258e-18f,  -6.81490544e-03f,  -7.09949019e-18f,   4.90208576e-03f,   2.01804574e-17f,
+  -3.43734631e-03f,  -4.18852705e-18f,   2.34986353e-03f,  -3.78411556e-18f,  -1.58471311e-03f,
+  -2.24348339e-18f,   1.09635422e-03f,   5.08429252e-18f,  -8.44841939e-04f,  -1.56047488e-18f
+};
+
+static const float p8_biquad_coeffs[5] = {
+  2.92893231e-01f, 5.85786462e-01f, 2.92893231e-01f, -3.33066907e-16f, 1.71572879e-01f
+};
+
+#endif
+\end{lstlisting}
+
+\porcompletar{Adjuntar los módulos finales del firmware integrado de \texttt{/parte2\_firmware} (\texttt{main.c}/\texttt{.ino}, ecualizador, ADPCM, reproductor y DWT).}
+
+\section{Planos Electrónicos}
+\porcompletar{Insertar esquemático completo, capas de la PCB y vista 3D exportados en formato PDF vectorial desde KiCad.}
+
+\section{Lista de Materiales y Costo}
+\begin{table}[H]
+  \centering
+  \caption{Lista preliminar de materiales (BOM) del sistema embebido.}
+  \begin{tabular}{@{}lclc@{}}
+    \toprule
+    \textbf{Componente} & \textbf{Cant.} & \textbf{Referencia / Especificación} & \textbf{Costo unit. (S/)} \\
+    \midrule
+    Microcontrolador ESP32 & 1 & ESP32 DevKitC (WROOM-32, 38 pines) & \porcompletar{--} \\
+    Micrófono MEMS I$^2$S  & 1 & InvenSense INMP441 & \porcompletar{--} \\
+    Amplificador DAC I$^2$S & 1 & MAX98357A (clase D, 3.2\,W) & \porcompletar{--} \\
+    Altavoz                & 1 & $4\text{--}8\,\Omega$, $\ge 2\text{ W}$ & \porcompletar{--} \\
+    Pantalla OLED          & 1 & SSD1306 I$^2$C ($3.3\text{ V}$) & \porcompletar{--} \\
+    Módulo microSD + SD    & 1 & Lector SPI + microSD 64\,GB & \porcompletar{--} \\
+    Potenciómetros         & 3 & Lineales $5\text{ k}\Omega$ & \porcompletar{--} \\
+    Pulsadores táctiles    & 3 & Normalmente abiertos & \porcompletar{--} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Tablas de Mediciones Completas}\label{app:mediciones}
+\begin{table}[H]
+  \centering
+  \caption{Barrido digital completo medido en ESP32 (\texttt{dsps\_fir\_f32\_ae32} y \texttt{dsps\_biquad\_f32\_ae32}, $f_s = 16\text{ kHz}$, $f_c = 4\text{ kHz}$).}
+  \begin{tabular}{@{}cccccc@{}}
+    \toprule
+    $f$ \textbf{(Hz)} & \textbf{FIR ESP32 (dB)} & \textbf{Biquad ESP32 (dB)} & $f$ \textbf{(Hz)} & \textbf{FIR ESP32 (dB)} & \textbf{Biquad ESP32 (dB)} \\
+    \midrule
+    100  & $+0.004$  & $0.000$   & 3900 & $-3.003$  & $-2.683$  \\
+    200  & $+0.012$  & $0.000$   & 4000 & $-6.014$  & $-3.010$  \\
+    400  & $+0.005$  & $0.000$   & 4100 & $-10.660$ & $-3.365$  \\
+    750  & $+0.014$  & $-0.002$  & 4300 & $-27.954$ & $-4.156$  \\
+    1000 & $0.000$   & $-0.007$  & 4600 & $-60.852$ & $-5.550$  \\
+    1500 & $-0.001$  & $-0.037$  & 5000 & $-57.502$ & $-7.794$  \\
+    2000 & $-0.002$  & $-0.126$  & 5500 & $-58.348$ & $-11.222$ \\
+    2500 & $-0.004$  & $-0.341$  & 6000 & $-59.746$ & $-15.437$ \\
+    3000 & $-0.005$  & $-0.789$  & 6500 & $-60.858$ & $-20.759$ \\
+    3400 & $+0.015$  & $-1.418$  & 7000 & $-61.630$ & $-28.060$ \\
+    3700 & $-0.348$  & $-2.105$  & 7500 & $-62.082$ & $-40.264$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Manual de Uso del Dispositivo}
+\porcompletar{Documentar secuencia de encendido, navegación de modos con B1 (Modo), B2 (Mute/Selección) y B3 (EQ ON/OFF), ajuste de graves/medios/agudos con los potenciómetros y recomendaciones de inserción de la tarjeta microSD.}
+
+\end{document}

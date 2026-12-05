@@ -1,0 +1,5 @@
+mode,mean_cycles_per_sample,min_cycles_per_sample,max_cycles_per_sample,estimated_one_core_percent
+ADPCM_encode,112.5629,111.2614,116.3446,2.068344
+ADPCM_decode,81.2892,80.4634,83.3683,1.493689
+PCM_pack,13.2283,13.0356,14.901,0.243069
+PCM_unpack,16.1156,16.0416,17.903,0.296125

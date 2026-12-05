@@ -1,0 +1,7 @@
+{
+  "blocks_c_python_identical": 5240,
+  "decoded_samples_identical": 2646000,
+  "edge_cases": 15,
+  "invalid_headers_rejected": 2,
+  "gcc": "C99 -Wall -Wextra -Werror -O2"
+}

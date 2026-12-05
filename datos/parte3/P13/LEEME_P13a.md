@@ -1,0 +1,3 @@
+# Actualización P13(a)
+Descomprimir sobre la raíz del proyecto Prism corregido. Se reemplazan 03_investigacion.tex y 06_referencias.tex (esta última añade Mallat y Daubechies; si tus compañeros editaron la bibliografía, incorporar solo esas dos entradas). Los demás archivos son nuevos. No reemplaza la Parte II. Los incisos b-e son marcadores pendientes. Si ya los editaste, conserva tus archivos.
+El notebook y script de Python regeneran las figuras y el CSV desde la raíz del proyecto; en Colab se crean bajo /content. Las figuras son modelos teóricos. Compilación local exitosa con pdfLaTeX (dos pasadas); no se ha probado Prism ni el ESP32.

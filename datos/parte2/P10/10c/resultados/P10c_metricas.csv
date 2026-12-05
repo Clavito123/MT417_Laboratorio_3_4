@@ -1,0 +1,2 @@
+fs,samples,blocks,padding_samples,pcm_bytes,adpcm_bytes,wav_adpcm_bytes,wav_original_bytes,snr_db
+44100,2646000,5240,200,5292000,1341440,1341500,5292544,25.432691540860986

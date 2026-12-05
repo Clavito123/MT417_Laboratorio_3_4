@@ -1,0 +1,2 @@
+samples,fs_Hz,duration_s,file_bytes,blocks,min_ms,mean_ms,median_ms,std_sample_ms,p95_ms,p99_ms,max_ms,block_period_ms,blocks_above_period,service_bytes_s,min_stall_bytes,peak_pool_used,peak_at_write,pool_blocks,recommended_blocks,recommended_bytes,clips,capture_wall_s,header_close_ms,rms_normalized,peak_normalized,mean_normalized
+2646000,44100,60.0,5292544,1292,11.704,15.48426238390093,12.0425,8.929973709936027,38.489,56.553,69.732,46.439909297052154,36,264526.64637474966,6151,3,2,16,5,20480,0,60.000814,31.794,0.003907712104296954,0.274139404296875,4.152051445578231e-09

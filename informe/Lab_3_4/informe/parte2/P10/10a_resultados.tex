@@ -1,0 +1,37 @@
+\paragraph{Validación experimental.} Los archivos originales \texttt{P10A00.WAV}, \texttt{P10A00.CSV} y \texttt{P10A00.TXT} corresponden a un ensayo completo de 60 s. La lectura independiente del WAV confirmó 2\,646\,000 muestras mono PCM de 16 bits a 44.1 kHz y un tamaño de 5\,292\,544 bytes; los tamaños de RIFF y \texttt{data} son coherentes. Los 1292 registros del CSV suman 5\,292\,000 bytes PCM y sus tiempos satisfacen $L_i=t_{\mathrm{write},i}+t_{\mathrm{flush},i}$. El firmware reportó cero errores de lectura, desbordamientos DMA, saturaciones del buffer y recortes de amplitud. El tiempo de captura fue 60.000814 s.
+\begin{table}[H]
+\centering
+\caption{Estadísticas experimentales de escritura en microSD (P10A00).}
+\label{tab:p10a_latencia}
+\small
+\begin{tabular}{lr@{\qquad}lr}
+\toprule
+Magnitud & Valor & Magnitud & Valor \\
+\midrule
+Mínimo (ms) & 11.704 & Media (ms) & 15.484 \\
+Mediana (ms) & 12.043 & Desv. est. (ms) & 8.930 \\
+P95 (ms) & 38.489 & P99 (ms) & 56.553 \\
+Máximo (ms) & 69.732 & Cierre WAV (ms) & 31.794 \\
+Escrituras & 1292 & Máx. ocupación & 3/16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+Los percentiles se estimaron por rango más próximo. El máximo corresponde al bloque 768 ($t=35.666$ s), con 12.371 ms de escritura y 57.361 ms de sincronización. En 36 de las 1292 operaciones (2.79\%) la latencia superó $T_B=46.44$ ms (Fig.~\ref{fig:p10a_latencia}). El rendimiento de servicio agregado, calculado como los bytes de los bloques divididos por la suma de tiempos de escritura y sincronización, fue 264.53 kB/s, superior a los 88.20 kB/s de producción PCM; este indicador no es la tasa sostenida de una prueba independiente de la tarjeta.
+\begin{figure}[H]
+\centering
+\incluirfigura[width=0.82\textwidth]{Lab_3_4/informe/figuras/P10a_latencia.pdf}
+\caption{Latencias por bloque a partir del CSV experimental.}
+\label{fig:p10a_latencia}
+\end{figure}
+\paragraph{Dimensionamiento del buffer.} Para el peor caso observado, $\lceil R L_{\max}\rceil=\lceil 88\,200(0.069732)\rceil=6151$ bytes, frente a 1366 bytes si se usara la media. Aplicando el criterio con margen definido anteriormente:
+\begin{equation}
+N_B=\max\left(\left\lceil\frac{1.5(88\,200)(0.069732)}{4096}\right\rceil+2,\ 3+1\right)=5,
+\qquad B_{\mathrm{rec}}=20\,480\ \mathrm{B}.
+\end{equation}
+La capacidad ensayada de 16 bloques (64 KiB de carga útil) es superior a los 20 KiB estimados y no registró pérdidas. El máximo global reportado por el firmware fue de tres bloques (18.75\% de la capacidad); el CSV, que muestrea la ocupación al iniciar cada escritura, muestra como máximo dos (Fig.~\ref{fig:p10a_ocupacion}). La diferencia responde a los distintos instantes de observación. Se conserva la capacidad de 64 KiB para el prototipo; los cinco bloques son una recomendación preliminar que requiere repetir el ensayo si se implementa. El cálculo no incluye metadatos, colas, DMA ni memoria de las tareas. Tampoco garantiza tolerancia a pausas consecutivas arbitrarias ni a otras condiciones de la tarjeta.
+\begin{figure}[H]
+\centering
+\incluirfigura[width=0.78\textwidth]{Lab_3_4/informe/figuras/P10a_ocupacion.pdf}
+\caption{Ocupación al iniciar escrituras y máximo global reportado.}
+\label{fig:p10a_ocupacion}
+\end{figure}

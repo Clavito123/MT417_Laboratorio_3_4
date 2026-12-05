@@ -1,0 +1,10 @@
+# Actualización de entrega MT417
+Base: ultimo.zip, exportación del proyecto de Prism. Abrir/importar el ZIP completo con main.tex en la raíz y compilar con pdfLaTeX. Se conservan los archivos y desarrollos de la Parte I y los problemas 7–9 del proyecto reciente; solo se ajustaron referencias de rutas de las figuras del P7 y aclaraciones de la microSD a partir del P10(a). Los avisos de revisión \porcompletar se mantienen en el fuente para futuras ediciones, pero no se imprimen; también se silencian los marcadores de archivos ausentes. Se redujo ligeramente el tamaño de texto del cuerpo y los índices para conservar el límite de 30 páginas numeradas antes de apéndices (más la portada). Se incorporan resultados del P10(a–d) y el desarrollo previo del P13(a), con cálculos y figuras detallados en los apéndices G y H. P10(e), P11/P12 y P13(b–e) incluyen únicamente teoría/diseño, no resultados experimentales nuevos.
+
+## Limitaciones que no se deben ocultar al sustentar
+- P10(a): un ensayo de 60 s válido con buffer de 64 KiB; 20 KiB estimados, no ensayados.
+- P10(d): ciclos de una ejecución, transcritos de captura; no se cuenta con evaluación auditiva. El MP3 LAME de 192 kbit/s es referencia externa, no salida del codificador del grupo. No se atribuye a la Parte I.
+- P10(e) sin prueba física; P10(f) optativo no implementado.
+- P11 y P12 sin nuevas mediciones ni demostración integrada; P13(a) verificación numérica en PC; P13(b–e) sin implementación embebida/mediciones.
+- No se recibieron el archivo parte2_1_tonos.m ni el sketch completo p9_eq_adc_pruebas.ino; se mantienen los documentos de referencia originales, sin inventar los archivos ausentes. En la Parte I persisten las limitaciones de AUDITORIA_PARTE1.md. El plano de conexiones anterior no representa la microSD conectada en P10(a). No se valida retroactivamente la procedencia de datos de P7 ni de P9.
+- La fotografía P10(d) y la captura serie figuran en el apéndice E; las demás capturas, audios y datos originales están en el respaldo experimental. La evaluación final depende de las pruebas no realizadas.

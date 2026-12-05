@@ -1,0 +1,20 @@
+\subsection{Problema 4: Cuantificación No Uniforme, Lazos de Control y Huffman (Hito 2)}
+
+La recuantificación normativa en bloques largos recupera los coeficientes espectrales mediante~\cite{iso11172,brandenburg1994}:
+\begin{equation}
+    x_r = \mathrm{sgn}(i_s)\,|i_s|^{4/3}\, 2^{\frac{1}{4}(\mathrm{global\_gain}-210)}\, 2^{-\mathrm{sfm}\cdot(\mathrm{scalefac\_l}[sfb] + \mathrm{preflag}\cdot\mathrm{pretab}[sfb])}, \qquad \mathrm{sfm}\in\{0.5,1\}.
+    \label{eq:recuant}
+\end{equation}
+
+\subsubsection{Ley de potencia \texorpdfstring{$3/4$}{3/4} y justificación del desplazamiento \texorpdfstring{$-0.0946$}{-0.0946} (Inciso a)}
+El codificador cuantifica según $i_s = \mathrm{nint}\!\left[(|x_r|/\Delta)^{3/4} - 0.0946\right]$. La compresión no lineal $y = (|x_r|/\Delta)^{3/4}$ produce un error expandido $\delta x_r \approx \frac{4}{3}y^{1/3}\delta y \propto |x_r|^{1/4}\delta y$, asignando pasos finos a amplitudes bajas y pasos más gruesos a amplitudes elevadas donde el enmascaramiento es mayor.
+
+Respecto al sesgo $-0.0946$, los dos primeros niveles reconstruidos son $0^{4/3}=0$ y $1^{4/3}=1$, cuyo umbral óptimo en error cuadrático medio (MSE) es el punto medio $x_{\mathrm{th}} = 0.5$. Al proyectarlo al dominio comprimido se obtiene:
+\begin{equation}
+    y_{\mathrm{th}} = (0.5)^{3/4} = 2^{-3/4} \approx 0.59460356.
+\end{equation}
+Restar $0.0946$ antes del redondeo al entero más cercano traslada el umbral de decisión de $0.5$ a $0.5946$, reduciendo el MSE en el dominio reconstruido $|i_s|^{4/3}$, especialmente para coeficientes MDCT de distribución Laplaciana concentrados cerca de cero. El script propone una simulación de $2\times 10^5$ muestras laplacianas; no se recibió su registro de MSE y no se certifica un porcentaje de mejora.
+
+\subsubsection{Incisos (b)--(f): control de tasa y distorsión}
+El lazo interno busca la ganancia global en el intervalo de 0 a 255. El lazo externo compara $d_b=\sum_{i\in b}(x_r[i]-\hat{x}_r[i])^2$ con $x_{\min,b}$ e incrementa factores de escala donde corresponda. La optimalidad de Huffman para una distribución dada cumple $H\leq \bar L<H+1$~\cite{huffman1952,shannon1948}. El código estima bits para \texttt{big\_values} y \texttt{count1}, pero no contiene las tablas Huffman exactas. El estado de reserva se acota a 4088 bits; eso no demuestra el empaquetado real de \texttt{main\_data\_begin}. Faltan verificar redundancia por tabla, ahorro real de \texttt{scfsi}, búsqueda comparativa y transferencia efectiva de bits entre tramas.
+\figuraplaceholder{Lab_3_4/informe/figuras/fig_p4_nmr_reserva.pdf}{NMR y reserva simulada del prototipo recibido.}{fig:p4}
